@@ -9,39 +9,9 @@ import '../../obd/limits.dart';
 import '../../obd/live_data.dart';
 import '../../obd/metrics.dart';
 import '../../obd/obd_session.dart';
+import '../kit.dart';
 
-abstract final class Hu {
-  static const bg = Color(0xFF0B0E12);
-  static const card = Color(0xFF141A21);
-  static const line = Color(0xFF232C36);
-  static const text = Color(0xFFE9EEF3);
-  static const dim = Color(0xFF8A96A3);
-  static const accent = Color(0xFF4FC3D9);
-  static const warn = Color(0xFFFFB020);
-  static const danger = Color(0xFFFF4D4D);
-  static const warnBg = Color(0xFF2A2210);
-  static const dangerBg = Color(0xFF2A1316);
-
-  static const label = 'DashLabel';
-  static const mono = 'DashMono';
-
-  static Color valueColor(Health h) => switch (h) {
-        Health.ok => text,
-        Health.warn => warn,
-        Health.danger => danger,
-      };
-  static Color cardColor(Health h) => switch (h) {
-        Health.ok => card,
-        Health.warn => warnBg,
-        Health.danger => dangerBg,
-      };
-  static Color borderColor(Health h) => switch (h) {
-        Health.ok => line,
-        Health.warn => warn,
-        Health.danger => danger,
-      };
-  static Color barColor(Health h) => h == Health.ok ? accent : valueColor(h);
-}
+export '../kit.dart' show Hu, DotLabel;
 
 /// Tile captions as the mockup writes them.
 const _labels = {
@@ -180,30 +150,4 @@ BannerVm? buildBanner(AppController app, List<TileVm> shown) {
     return BannerVm('${missing.join(', ')}: NO DATA ×3, parked (auto-retry in 30 s)', Hu.warn, Colors.black);
   }
   return null;
-}
-
-/// A filled dot and a word ("● REC"). The dot is drawn, not typed, so it
-/// does not depend on the font having that character.
-class DotLabel extends StatelessWidget {
-  const DotLabel(this.text, {super.key, required this.style, required this.dotColor});
-  final String text;
-  final TextStyle style;
-  final Color dotColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final size = style.fontSize ?? 16;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: size * 0.55,
-          height: size * 0.55,
-          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-        ),
-        SizedBox(width: size * 0.35),
-        Text(text, style: style),
-      ],
-    );
-  }
 }

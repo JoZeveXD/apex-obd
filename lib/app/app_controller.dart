@@ -61,9 +61,9 @@ class AppController extends ChangeNotifier {
   int _reconnectAttempts = 0;
   int get reconnectAttempt => _reconnectAttempts;
 
-  /// Metrics the full-screen dash in front shows, set by that dash; null while
-  /// the phone layout is in front. Only these are polled (plus what recording
-  /// needs), so fewer gauges means a faster refresh.
+  /// Metrics the dash shows, set by the dash (or by a page that previews
+  /// dashes). Only these are polled (plus what recording needs), so fewer
+  /// gauges means a faster refresh. Null: the default dashboard set.
   List<String>? screenKeys;
 
   /// Gear learned from the RPM/speed ratio (see [GearEstimator]).
@@ -100,10 +100,14 @@ class AppController extends ChangeNotifier {
   /// G-force from speed changes and GPS heading rate.
   final gforce = GForce();
 
-  /// Last 30 s of RPM, boost and throttle, for history traces.
+  /// Last 30 s of a few signals, for history traces.
   final history = TraceHistory();
 
-  /// Highest value seen per metric since the last [resetPeaks].
+  /// Which signals [history] keeps; set by the dash that draws the traces.
+  List<String> historyKeys = const ['rpm', 'boost', 'throttle'];
+
+  /// Highest value seen per metric since the last [resetPeaks], for the
+  /// metrics in [peakKeys] and whatever the dash is showing.
   final Map<String, double> peaks = {};
   static const peakKeys = ['boost', 'oil_temp', 'coolant', 'iat', 'voltage', 'rpm', 'speed'];
 
@@ -447,15 +451,11 @@ class AppController extends ChangeNotifier {
     final rpm = live.fresh('rpm', now), speed = live.fresh('speed', now);
     if (rpm != null && speed != null) gears.add(now, rpm: rpm, speedKmh: speed);
     if (speed != null) gforce.addSpeed(now, speed);
-    for (final k in peakKeys) {
+    for (final k in {...peakKeys, ...?screenKeys}) {
       final v = live.fresh(k, now);
       if (v != null && v > (peaks[k] ?? double.negativeInfinity)) peaks[k] = v;
     }
-    history.maybeAdd(now, {
-      'rpm': rpm,
-      'boost': live.fresh('boost', now),
-      'throttle': live.fresh('throttle', now),
-    });
+    history.maybeAdd(now, {for (final k in historyKeys) k: live.fresh(k, now)});
     final fuel = live.fresh(Metrics.fuelFlow.key, now);
     liveTrip.add(now, speedKmh: speed, rpm: rpm, fuelLph: fuel, coolantC: live.fresh('coolant', now));
     final last = _lastFuelAt;

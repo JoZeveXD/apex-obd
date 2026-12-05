@@ -1,5 +1,6 @@
 /// "OBD Dash · GT3 race dash": shift lights, lap slots, big gear, delta.
-/// Laid out on the design's 1280 × 720 grid and scaled by [s].
+/// Laid out on the design's 1280 × 720 grid and scaled by [s]. Long-press a
+/// slot, a bottom panel or the RPM / speed numbers to choose what they show.
 library;
 
 import 'dart:math' as math;
@@ -11,7 +12,8 @@ import '../../app/settings.dart';
 import '../../obd/limits.dart';
 import '../../obd/live_data.dart';
 import '../../obd/metrics.dart';
-import 'hu_model.dart' show DotLabel, metricAvailable;
+import '../gauge_picker.dart';
+import 'hu_model.dart' show DotLabel, buildTile, huLabel, metricAvailable;
 
 abstract final class Gt3 {
   static const green = Color(0xFF2BE36B);
@@ -47,7 +49,7 @@ const gt3Options = <String, ({String label, String name, bool gps})>{
   'clock': (label: 'TIME', name: 'Clock', gps: false),
 };
 
-/// The bottom panels, with the design's own thresholds.
+/// The bottom panels' defaults, with the design's own thresholds.
 const _panels = <(String, String, Limits)>[
   ('coolant', 'WATER', Limits(warnHigh: 105, dangerHigh: 112)),
   ('oil_temp', 'OIL T', Limits(warnHigh: 125, dangerHigh: 135)),
@@ -57,15 +59,35 @@ const _panels = <(String, String, Limits)>[
   ('fuel_level', 'FUEL', Limits(warnLow: 15, dangerLow: 8)),
 ];
 
+/// A bottom panel: what it shows, its caption and thresholds. The design's
+/// own panels keep their captions and limits; others use the defaults.
+(String, String, Limits) _panelSpec(Settings st, int i) {
+  final def = _panels[i];
+  final key = st.gauge('gt3.panel$i', def.$1);
+  if (key == def.$1 || Metrics.byKey[key] == null) return def;
+  return (key, huLabel(Metrics.byKey[key]!), defaultLimits[key] ?? const Limits());
+}
+
+String _centre(Settings st, String which) {
+  final k = st.gauge('gt3.$which', which);
+  return Metrics.byKey.containsKey(k) ? k : which;
+}
+
 /// Metrics the GT3 page polls, given its slots.
-List<String> gt3Keys(List<String> slots) => [
-      'rpm', 'speed', 'coolant', 'oil_temp', 'map', 'baro', 'iat', 'voltage',
-      'fuel_level', 'fuel_flow',
-      if (slots.contains('inst')) 'economy',
-      if (slots.contains('throttle')) 'throttle',
-      if (slots.contains('load')) 'load',
-      if (slots.contains('ambient')) 'ambient',
-    ];
+List<String> gt3Keys(Settings st) {
+  final slots = st.gt3Slots;
+  return [
+    'rpm', 'speed', 'fuel_level', 'fuel_flow',
+    _centre(st, 'rpm'), _centre(st, 'speed'),
+    for (var i = 0; i < _panels.length; i++) _panelSpec(st, i).$1,
+    for (final k in slots)
+      if (!gt3Options.containsKey(k) && Metrics.byKey.containsKey(k)) k,
+    if (slots.contains('inst')) 'economy',
+    if (slots.contains('throttle')) 'throttle',
+    if (slots.contains('load')) 'load',
+    if (slots.contains('ambient')) 'ambient',
+  ];
+}
 
 bool gt3NeedsGps(List<String> slots) => slots.any((k) => gt3Options[k]?.gps ?? false);
 
@@ -102,6 +124,12 @@ class _Slot {
 }
 
 _Slot _slot(AppController app, String key, DateTime now) {
+  if (!gt3Options.containsKey(key) && Metrics.byKey.containsKey(key)) {
+    // Any engine metric, chosen by long-pressing the slot.
+    final vm = buildTile(app, key, now);
+    final color = switch (vm.health) { Health.danger => Gt3.red, Health.warn => Gt3.amber, Health.ok => Colors.white };
+    return _Slot(vm.label, vm.text, unit: vm.showValue ? vm.unit : '', color: vm.dim ? Gt3.dim : color);
+  }
   final o = gt3Options[key] ?? gt3Options['lapTime']!;
   final imp = app.settings.imperial;
   final t = app.lapTimer;
@@ -165,16 +193,59 @@ _Slot _slot(AppController app, String key, DateTime now) {
 }
 
 class Gt3Dash extends StatelessWidget {
-  const Gt3Dash({super.key, required this.app, required this.s, required this.onSet});
+  const Gt3Dash({super.key, required this.app, required this.s, this.onSet, this.onMenu});
   final AppController app;
   final double s;
-  final VoidCallback onSet;
+  final VoidCallback? onSet;
+  final VoidCallback? onMenu;
+
+  static const _slotNames = ['LEFT · TOP', 'LEFT · MIDDLE', 'LEFT · BOTTOM', 'RIGHT · LARGE', 'RIGHT · SMALL 1', 'RIGHT · SMALL 2'];
+
+  void _pickSlot(BuildContext context, int i) {
+    final st = app.settings;
+    pickGauge(
+      context,
+      app,
+      title: 'SLOT · ${_slotNames[i]}',
+      current: st.gt3Slots[i],
+      extras: {for (final e in gt3Options.entries) e.key: e.value.name},
+      onPick: (k) {
+        st.setGt3Slots(List.of(st.gt3Slots)..[i] = k);
+        if (gt3Options[k]?.gps ?? false) app.ensureGps();
+      },
+      onReset: () => st.setGt3Slots(List.of(st.gt3Slots)..[i] = Settings.gt3Track[i]),
+    );
+  }
+
+  void _pickGauge(BuildContext context, String slot, String title, String current) => pickGauge(
+        context,
+        app,
+        title: title,
+        current: current,
+        onPick: (k) => app.settings.setGauge(slot, k),
+        onReset: () => app.settings.setGauge(slot, null),
+      );
+
+  /// The centre RPM or speed number when it shows some other metric.
+  Widget _centreValue(String key, DateTime now, double size) {
+    final vm = buildTile(app, key, now);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: _ValueUnit(vm.text, vm.showValue ? vm.unit : '',
+          s: s, size: size, color: vm.dim ? Gt3.dim : Colors.white, unitSize: 22),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final slots = app.settings.gt3Slots;
-    final imp = app.settings.imperial;
+    final st = app.settings;
+    final slots = st.gt3Slots;
+    final imp = st.imperial;
+    final rpmKey = _centre(st, 'rpm'), speedKey = _centre(st, 'speed');
+    final live = onMenu != null; // previews are not interactive
+    Widget press(Widget child, VoidCallback onLongPress) =>
+        live ? GestureDetector(onLongPress: onLongPress, child: child) : child;
     final rpm = app.live.fresh('rpm', now);
     final speed = app.live.fresh('speed', now);
     final shiftAt = app.settings.shiftRpm.toDouble();
@@ -232,24 +303,9 @@ class Gt3Dash extends StatelessWidget {
                   ),
                   SizedBox(width: 8 * s),
                 ],
-                GestureDetector(
-                  onTap: onSet,
-                  child: Container(
-                    alignment: Alignment.center,
-                    padding: EdgeInsets.symmetric(horizontal: 14 * s),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Gt3.line, width: 2 * s),
-                      borderRadius: BorderRadius.circular(6 * s),
-                    ),
-                    child: Text(modeText,
-                        style: TextStyle(
-                            fontFamily: Gt3.label,
-                            fontSize: 17 * s,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.12 * 17 * s,
-                            color: modeColor)),
-                  ),
-                ),
+                _TopChip(text: modeText, color: modeColor, s: s, onTap: onSet),
+                SizedBox(width: 8 * s),
+                _TopChip(text: 'MENU', color: Gt3.dim, s: s, onTap: onMenu),
               ],
             ),
           ),
@@ -265,7 +321,10 @@ class Gt3Dash extends StatelessWidget {
                     children: [
                       for (var i = 0; i < 3; i++) ...[
                         if (i > 0) SizedBox(height: gap),
-                        Expanded(child: _SlotCard(slot: _slot(app, slots[i], now), s: s, valueSize: 62)),
+                        Expanded(
+                          child: press(_SlotCard(slot: _slot(app, slots[i], now), s: s, valueSize: 62),
+                              () => _pickSlot(context, i)),
+                        ),
                       ],
                     ],
                   ),
@@ -277,16 +336,21 @@ class Gt3Dash extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        rpm == null ? '----' : '${(rpm / 10).round() * 10}',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontFamily: Gt3.num,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 52 * s,
-                          height: 1,
-                          color: shift ? Gt3.blue : rpm != null && rpm > shiftAt - 600 ? Gt3.red : Colors.white,
-                        ),
+                      press(
+                        rpmKey != 'rpm'
+                            ? _centreValue(rpmKey, now, 52)
+                            : Text(
+                                rpm == null ? '----' : '${(rpm / 10).round() * 10}',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontFamily: Gt3.num,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 52 * s,
+                                  height: 1,
+                                  color: shift ? Gt3.blue : rpm != null && rpm > shiftAt - 600 ? Gt3.red : Colors.white,
+                                ),
+                              ),
+                        () => _pickGauge(context, 'gt3.rpm', 'CENTRE · TOP NUMBER', rpmKey),
                       ),
                       SizedBox(height: gap),
                       Expanded(
@@ -313,21 +377,33 @@ class Gt3Dash extends StatelessWidget {
                         ),
                       ),
                       SizedBox(height: gap),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Text(
-                            speed == null ? '--' : (imp ? speed * 0.621371 : speed).round().toString(),
-                            style: TextStyle(
-                                fontFamily: Gt3.num, fontWeight: FontWeight.w700, fontSize: 56 * s, height: 1, color: Colors.white),
-                          ),
-                          SizedBox(width: 10 * s),
-                          Text(imp ? 'MPH' : 'KM/H',
-                              style: TextStyle(
-                                  fontFamily: Gt3.label, fontSize: 22 * s, fontWeight: FontWeight.w700, color: Gt3.dim)),
-                        ],
+                      press(
+                        speedKey != 'speed'
+                            ? _centreValue(speedKey, now, 56)
+                            : Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  Text(
+                                    speed == null ? '--' : (imp ? speed * 0.621371 : speed).round().toString(),
+                                    style: TextStyle(
+                                        fontFamily: Gt3.num,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 56 * s,
+                                        height: 1,
+                                        color: Colors.white),
+                                  ),
+                                  SizedBox(width: 10 * s),
+                                  Text(imp ? 'MPH' : 'KM/H',
+                                      style: TextStyle(
+                                          fontFamily: Gt3.label,
+                                          fontSize: 22 * s,
+                                          fontWeight: FontWeight.w700,
+                                          color: Gt3.dim)),
+                                ],
+                              ),
+                        () => _pickGauge(context, 'gt3.speed', 'CENTRE · BOTTOM NUMBER', speedKey),
                       ),
                     ],
                   ),
@@ -340,7 +416,8 @@ class Gt3Dash extends StatelessWidget {
                     children: [
                       Expanded(
                         flex: 14,
-                        child: _BigSlot(slot: big, s: s, deltaColor: deltaColor, delta: delta, showBar: isDelta),
+                        child: press(_BigSlot(slot: big, s: s, deltaColor: deltaColor, delta: delta, showBar: isDelta),
+                            () => _pickSlot(context, 3)),
                       ),
                       SizedBox(height: gap),
                       Expanded(
@@ -348,9 +425,13 @@ class Gt3Dash extends StatelessWidget {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(child: _SlotCard(slot: _slot(app, slots[4], now), s: s, valueSize: 54)),
-                            SizedBox(width: gap),
-                            Expanded(child: _SlotCard(slot: _slot(app, slots[5], now), s: s, valueSize: 54)),
+                            for (final i in [4, 5]) ...[
+                              if (i == 5) SizedBox(width: gap),
+                              Expanded(
+                                child: press(_SlotCard(slot: _slot(app, slots[i], now), s: s, valueSize: 54),
+                                    () => _pickSlot(context, i)),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -369,7 +450,12 @@ class Gt3Dash extends StatelessWidget {
               children: [
                 for (var i = 0; i < _panels.length; i++) ...[
                   if (i > 0) SizedBox(width: 10 * s),
-                  Expanded(child: _Panel(app: app, spec: _panels[i], s: s, now: now)),
+                  Expanded(
+                    child: press(
+                      _Panel(app: app, spec: _panelSpec(st, i), s: s, now: now),
+                      () => _pickGauge(context, 'gt3.panel$i', 'BOTTOM PANEL ${i + 1}', _panelSpec(st, i).$1),
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -384,6 +470,34 @@ class Gt3Dash extends StatelessWidget {
     if (i >= lit) return null;
     return i < 5 ? Gt3.green : i < 10 ? Gt3.red : Gt3.blue;
   }
+}
+
+class _TopChip extends StatelessWidget {
+  const _TopChip({required this.text, required this.color, required this.s, required this.onTap});
+  final String text;
+  final Color color;
+  final double s;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          alignment: Alignment.center,
+          padding: EdgeInsets.symmetric(horizontal: 14 * s),
+          decoration: BoxDecoration(
+            border: Border.all(color: Gt3.line, width: 2 * s),
+            borderRadius: BorderRadius.circular(6 * s),
+          ),
+          child: Text(text,
+              style: TextStyle(
+                  fontFamily: Gt3.label,
+                  fontSize: 17 * s,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.12 * 17 * s,
+                  color: color)),
+        ),
+      );
 }
 
 class _Led extends StatelessWidget {
@@ -578,7 +692,7 @@ class _Panel extends StatelessWidget {
     } else {
       unit = m.displayUnit(imp);
       text = v == null ? '--' : m.format(v, imp);
-      if (key == 'coolant' || key == 'oil_temp' || key == 'iat' || key == 'fuel_level') {
+      if (key == 'coolant' || key == 'oil_temp' || key == 'iat' || key == 'fuel_level' || key == 'rpm' || key == 'speed') {
         text = v == null ? '--' : m.convert(v, imp).round().toString();
       }
     }
@@ -620,20 +734,16 @@ class _Panel extends StatelessWidget {
 }
 
 /// The GT3 DISPLAY panel: presets, slot picker, shift point and tank size.
-Future<void> showGt3Display(BuildContext context, AppController app, double s,
-        {required VoidCallback onAdapter, required VoidCallback onApp}) =>
-    showDialog<void>(
+Future<void> showGt3Display(BuildContext context, AppController app, double s) => showDialog<void>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.75),
-      builder: (_) => _Gt3Display(app: app, s: s, onAdapter: onAdapter, onApp: onApp),
+      builder: (_) => _Gt3Display(app: app, s: s),
     );
 
 class _Gt3Display extends StatefulWidget {
-  const _Gt3Display({required this.app, required this.s, required this.onAdapter, required this.onApp});
+  const _Gt3Display({required this.app, required this.s});
   final AppController app;
   final double s;
-  final VoidCallback onAdapter;
-  final VoidCallback onApp;
   @override
   State<_Gt3Display> createState() => _Gt3DisplayState();
 }
@@ -642,6 +752,9 @@ class _Gt3DisplayState extends State<_Gt3Display> {
   int _sel = 0;
   String? _lapMsg;
   static const _slotNames = ['Left · top', 'Left · middle', 'Left · bottom', 'Right · large', 'Right · small 1', 'Right · small 2'];
+
+  static String _slotLabel(String key) =>
+      gt3Options[key]?.label ?? (Metrics.byKey[key] == null ? key : huLabel(Metrics.byKey[key]!));
 
   double get s => widget.s;
   TextStyle _t(double size, {Color color = Colors.white, FontWeight w = FontWeight.w700, double spacing = 0}) =>
@@ -735,10 +848,6 @@ class _Gt3DisplayState extends State<_Gt3Display> {
                     const Spacer(),
                     _recChip(app),
                     SizedBox(width: 12 * s),
-                    _chip('ADAPTER', false, widget.onAdapter),
-                    SizedBox(width: 12 * s),
-                    _chip('APP', false, widget.onApp),
-                    SizedBox(width: 12 * s),
                     GestureDetector(
                       onTap: () => Navigator.pop(context),
                       child: Padding(
@@ -773,7 +882,7 @@ class _Gt3DisplayState extends State<_Gt3Display> {
                                       ),
                                       child: Row(children: [
                                         Expanded(child: Text(_slotNames[i], style: _t(18, color: Gt3.dim, w: FontWeight.w400))),
-                                        Text(gt3Options[slots[i]]!.label, style: _t(21, spacing: 0.06)),
+                                        Text(_slotLabel(slots[i]), style: _t(21, spacing: 0.06)),
                                       ]),
                                     ),
                                   ),
@@ -873,8 +982,8 @@ class _Gt3DisplayState extends State<_Gt3Display> {
                               SizedBox(height: 6 * s),
                               Text(
                                 _lapMsg ??
-                                    'Mark the line while driving across your start/finish. Gear shows – until it is '
-                                        'learned after pulling away. Swipe sideways to switch dashes.',
+                                    'Long-press any slot or panel on the dash for engine data too. Gear shows – until '
+                                        'it is learned after pulling away. Other dashes: MENU → THEMES.',
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: _t(14, color: Gt3.dim, w: FontWeight.w400),

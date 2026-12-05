@@ -1,6 +1,7 @@
 /// "OBD Dash · premium MFD": ENGINE dials with peak hold, DRIVING (G-force,
 /// gear, inputs) and HISTORY traces. Laid out on the design's 1280 × 720 grid
-/// and scaled by [s].
+/// and scaled by [s]. Long-press a dial, readout, bar, trace or the speed to
+/// choose what it shows.
 library;
 
 import 'dart:math' as math;
@@ -8,10 +9,12 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_controller.dart';
+import '../../app/settings.dart';
 import '../../obd/limits.dart';
 import '../../obd/live_data.dart';
 import '../../obd/metrics.dart';
-import 'hu_model.dart' show DotLabel, metricAvailable;
+import '../gauge_picker.dart';
+import 'hu_model.dart' show DotLabel, buildTile, huLabel, metricAvailable;
 
 abstract final class Pm {
   static const accent = Color(0xFFFF6A2B);
@@ -58,10 +61,56 @@ const _readouts = [
   _Gauge('voltage', 'BATTERY', 10, 16, Limits(warnHigh: 15, dangerHigh: 15.6, warnLow: 12, dangerLow: 11.5)),
 ];
 
-const premiumKeys = [
-  'boost', 'map', 'baro', 'oil_temp', 'coolant', 'iat', 'fuel_level', 'voltage',
-  'rpm', 'speed', 'throttle', 'load',
-];
+/// Every design gauge, for keeping its own scale and limits wherever it is used.
+final _designGauges = {for (final g in [..._dials, ..._readouts]) g.key: g};
+
+/// The gauge in [slot]: the design's own if it shows a design metric,
+/// otherwise built from the metric's range and default limits.
+_Gauge _gaugeIn(Settings st, String slot, String fallback) {
+  var key = st.gauge(slot, fallback);
+  final m = Metrics.byKey[key];
+  if (m == null) key = fallback;
+  return _designGauges[key] ??
+      _Gauge(key, huLabel(Metrics.byKey[key]!), Metrics.byKey[key]!.min, Metrics.byKey[key]!.max,
+          defaultLimits[key] ?? const Limits());
+}
+
+_Gauge _dialIn(Settings st, int i) => _gaugeIn(st, 'premium.dial$i', _dials[i].key);
+_Gauge _readoutIn(Settings st, int i) => _gaugeIn(st, 'premium.readout$i', _readouts[i].key);
+
+const _barDefaults = ['throttle', 'load', 'rpm'];
+const _traceDefaults = ['rpm', 'boost', 'throttle'];
+
+String _metricIn(Settings st, String slot, String fallback) {
+  final k = st.gauge(slot, fallback);
+  return Metrics.byKey.containsKey(k) ? k : fallback;
+}
+
+/// The three signals the HISTORY tab draws.
+List<String> premiumTraceKeys(Settings st) =>
+    [for (var i = 0; i < 3; i++) _metricIn(st, 'premium.trace$i', _traceDefaults[i])];
+
+/// Metrics the Premium MFD polls.
+List<String> premiumKeys(Settings st) => [
+      'rpm', 'speed',
+      for (var i = 0; i < 3; i++) _dialIn(st, i).key,
+      for (var i = 0; i < 3; i++) _readoutIn(st, i).key,
+      _metricIn(st, 'premium.speed', 'speed'),
+      for (var i = 0; i < 3; i++) _metricIn(st, 'premium.bar$i', _barDefaults[i]),
+      ...premiumTraceKeys(st),
+    ];
+
+/// A value in the way this design writes it: boost in bar, battery to one
+/// decimal, temperatures whole; other metrics at their usual precision.
+String _fmt(String key, double v, bool imp) {
+  final m = Metrics.byKey[key]!;
+  if (key == 'boost') return imp ? (v * 0.145038).toStringAsFixed(1) : (v / 100).toStringAsFixed(2);
+  if (key == 'voltage') return v.toStringAsFixed(1);
+  if (m.displayDecimals(imp) == 0) return m.convert(v, imp).round().toString();
+  return m.format(v, imp);
+}
+
+String _unit(String key, bool imp) => key == 'boost' ? (imp ? 'psi' : 'bar') : Metrics.byKey[key]!.displayUnit(imp);
 
 /// What one gauge shows right now.
 class _Value {
@@ -82,13 +131,8 @@ _Value _value(AppController app, _Gauge g, DateTime now) {
   if (s != null && !metricAvailable(m, s, app.live)) {
     return const _Value('N/A', '', 0, Health.ok, true, null);
   }
-  String fmt(double v) {
-    if (g.key == 'boost') return imp ? (v * 0.145038).toStringAsFixed(1) : (v / 100).toStringAsFixed(2);
-    if (g.key == 'voltage') return v.toStringAsFixed(1);
-    return m.convert(v, imp).round().toString();
-  }
-
-  final unit = g.key == 'boost' ? (imp ? 'psi' : 'bar') : m.displayUnit(imp);
+  String fmt(double v) => _fmt(g.key, v, imp);
+  final unit = _unit(g.key, imp);
   final peak = app.peaks[g.key];
   if (r == null) return _Value('--', unit, 0, Health.ok, true, peak == null ? null : fmt(peak));
   final stale = !app.connected || now.difference(r.time) > LiveData.staleAfter;
@@ -102,13 +146,32 @@ class PremiumMfd extends StatelessWidget {
     super.key,
     required this.app,
     required this.s,
-    required this.onTab,
-    required this.onMenu,
+    this.onTab,
+    this.onMenu,
   });
   final AppController app;
   final double s;
-  final ValueChanged<int> onTab;
-  final VoidCallback onMenu;
+  final ValueChanged<int>? onTab;
+
+  /// Null in a preview: nothing reacts to touch.
+  final VoidCallback? onMenu;
+
+  bool get _live => onMenu != null;
+
+  Widget _press(BuildContext context, Widget child, String slot, String title, String current) => _live
+      ? GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onLongPress: () => pickGauge(
+            context,
+            app,
+            title: title,
+            current: current,
+            onPick: (k) => app.settings.setGauge(slot, k),
+            onReset: () => app.settings.setGauge(slot, null),
+          ),
+          child: child,
+        )
+      : child;
 
   TextStyle _t(double size,
           {Color color = Pm.text, FontWeight w = FontWeight.w400, double spacing = 0, String family = Pm.label}) =>
@@ -145,7 +208,7 @@ class PremiumMfd extends StatelessWidget {
                     if (i > 0) SizedBox(width: 36 * s),
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: () => onTab(i),
+                      onTap: onTab == null ? null : () => onTab!(i),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -168,7 +231,7 @@ class PremiumMfd extends StatelessWidget {
                       style: _t(22, w: FontWeight.w300, spacing: 0.04, family: Pm.thin)),
                   SizedBox(width: 36 * s),
                   GestureDetector(
-                    onTap: app.resetPeaks,
+                    onTap: _live ? app.resetPeaks : null,
                     child: Padding(
                       padding: EdgeInsets.symmetric(vertical: 8 * s),
                       child: Text('RESET', style: _t(16, color: Pm.dim, w: FontWeight.w500, spacing: 0.18)),
@@ -187,9 +250,9 @@ class PremiumMfd extends StatelessWidget {
               SizedBox(height: 18 * s),
               Expanded(
                 child: switch (tab) {
-                  1 => _driving(now),
-                  2 => _history(),
-                  _ => _engine(now),
+                  1 => _driving(context, now),
+                  2 => _history(context),
+                  _ => _engine(context, now),
                 },
               ),
             ],
@@ -201,16 +264,23 @@ class PremiumMfd extends StatelessWidget {
 
   // ------------------------------------------------------------- ENGINE --
 
-  Widget _engine(DateTime now) => Column(
+  Widget _engine(BuildContext context, DateTime now) {
+    final st = app.settings;
+    final dials = [for (var i = 0; i < 3; i++) _dialIn(st, i)];
+    final readouts = [for (var i = 0; i < 3; i++) _readoutIn(st, i)];
+    return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (var i = 0; i < _dials.length; i++) ...[
+                for (var i = 0; i < dials.length; i++) ...[
                   if (i > 0) SizedBox(width: 24 * s),
-                  Expanded(child: _dial(_dials[i], _value(app, _dials[i], now))),
+                  Expanded(
+                    child: _press(context, _dial(dials[i], _value(app, dials[i], now)), 'premium.dial$i',
+                        'DIAL ${i + 1}', dials[i].key),
+                  ),
                 ],
               ],
             ),
@@ -222,13 +292,17 @@ class PremiumMfd extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (var i = 0; i < _readouts.length; i++)
-                  Expanded(child: _readout(_readouts[i], _value(app, _readouts[i], now), first: i == 0)),
+                for (var i = 0; i < readouts.length; i++)
+                  Expanded(
+                    child: _press(context, _readout(readouts[i], _value(app, readouts[i], now), first: i == 0),
+                        'premium.readout$i', 'READOUT ${i + 1}', readouts[i].key),
+                  ),
               ],
             ),
           ),
         ],
       );
+  }
 
   Widget _dial(_Gauge g, _Value v) {
     final color = Pm.healthColor(v.health);
@@ -317,15 +391,13 @@ class PremiumMfd extends StatelessWidget {
 
   // ------------------------------------------------------------ DRIVING --
 
-  Widget _driving(DateTime now) {
+  Widget _driving(BuildContext context, DateTime now) {
     final g = app.gforce;
-    final imp = app.settings.imperial;
-    final speed = app.live.fresh('speed', now);
+    final st = app.settings;
+    final imp = st.imperial;
+    final speedKey = _metricIn(st, 'premium.speed', 'speed');
+    final speedVm = buildTile(app, speedKey, now);
     final gear = app.currentGear;
-    final thr = app.live.fresh('throttle', now);
-    final load = app.live.fresh('load', now);
-    final rpm = app.live.fresh('rpm', now);
-    final rpmWarn = defaultLimits['rpm']?.warnHigh ?? 6200;
     String sign(double v) => '${v >= 0 ? '+' : '−'}${v.abs().toStringAsFixed(2)}';
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -384,35 +456,67 @@ class PremiumMfd extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            speed == null ? '--' : (imp ? speed * 0.621371 : speed).round().toString(),
-                            style: _t(150, w: FontWeight.w200, family: Pm.thin).copyWith(height: 1),
+                        _press(
+                          context,
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Opacity(
+                                  opacity: speedVm.dim ? 0.45 : 1,
+                                  child: Text(
+                                    speedVm.text,
+                                    style: _t(150, color: Pm.healthColor(speedVm.health) ?? Pm.text, w: FontWeight.w200, family: Pm.thin)
+                                        .copyWith(height: 1),
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                  speedKey == 'speed'
+                                      ? (imp ? 'MPH' : 'KM/H')
+                                      : '${speedVm.label} · ${speedVm.unit}'.toUpperCase(),
+                                  style: _t(18, color: Pm.dim, w: FontWeight.w300, spacing: 0.16)),
+                            ],
                           ),
+                          'premium.speed',
+                          'BIG NUMBER',
+                          speedKey,
                         ),
-                        Text(imp ? 'MPH' : 'KM/H', style: _t(18, color: Pm.dim, w: FontWeight.w300, spacing: 0.16)),
                       ],
                     ),
                   ),
                 ]),
               ),
               SizedBox(height: 24 * s),
-              for (final (label, frac, text, color) in [
-                ('THROTTLE', (thr ?? 0) / 100, thr == null ? '--' : '${thr.round()}%', Pm.accent),
-                ('LOAD', (load ?? 0) / 100, load == null ? '--' : '${load.round()}%', Pm.tickOn),
-                ('RPM', (rpm ?? 0) / 7000, rpm == null ? '--' : '${rpm.round()}',
-                    rpm != null && rpm > rpmWarn ? Pm.danger : Pm.tickOn),
-              ]) ...[
-                Row(children: [
-                  SizedBox(width: 130 * s, child: Text(label, style: _t(16, color: Pm.dim, spacing: 0.22))),
-                  Expanded(child: _Bar(fraction: frac.clamp(0.0, 1.0), color: color, s: s)),
-                  SizedBox(
-                    width: 100 * s,
-                    child: Text(text,
-                        textAlign: TextAlign.right, style: _t(30, w: FontWeight.w300, family: Pm.thin)),
-                  ),
-                ]),
+              for (var i = 0; i < 3; i++) ...[
+                Builder(builder: (context) {
+                  final key = _metricIn(st, 'premium.bar$i', _barDefaults[i]);
+                  final vm = buildTile(app, key, now);
+                  final r = app.live.fresh(key, now);
+                  // RPM on this bar turns red from the warning point, as in the design.
+                  final rpmHot = key == 'rpm' && r != null && r > (defaultLimits['rpm']?.warnHigh ?? 6200);
+                  final color = rpmHot ? Pm.danger : Pm.healthColor(vm.health) ?? (i == 0 ? Pm.accent : Pm.tickOn);
+                  final text = r == null ? '--' : '${vm.text}${vm.unit == '%' ? '%' : ''}';
+                  return _press(
+                    context,
+                    Row(children: [
+                      SizedBox(width: 130 * s, child: Text(vm.label, style: _t(16, color: Pm.dim, spacing: 0.22))),
+                      Expanded(child: _Bar(fraction: r == null ? 0 : vm.fraction, color: color, s: s)),
+                      SizedBox(
+                        width: 100 * s,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(text, style: _t(30, w: FontWeight.w300, family: Pm.thin)),
+                        ),
+                      ),
+                    ]),
+                    'premium.bar$i',
+                    'BAR ${i + 1}',
+                    key,
+                  );
+                }),
                 SizedBox(height: 22 * s),
               ],
             ],
@@ -424,24 +528,27 @@ class PremiumMfd extends StatelessWidget {
 
   // ------------------------------------------------------------ HISTORY --
 
-  Widget _history() {
+  Widget _history(BuildContext context) {
     final h = app.history;
     final imp = app.settings.imperial;
-    String boost(double? v) =>
-        v == null ? '--' : imp ? (v * 0.145038).toStringAsFixed(1) : (v / 100).toStringAsFixed(2);
-    String whole(double? v) => v == null ? '--' : v.round().toString();
     final last = h.samples.isEmpty ? const <String, double?>{} : h.samples.last;
-    final rows = [
-      ('RPM', 'rpm', Pm.text, 'rpm', 0.0, 7500.0, whole),
-      ('BOOST', 'boost', Pm.accent, imp ? 'psi' : 'bar', -100.0, 150.0, boost),
-      ('THROTTLE', 'throttle', Pm.warn, '%', 0.0, 100.0, whole),
-    ];
+    const colors = [Pm.text, Pm.accent, Pm.warn];
+    const ranges = {'rpm': (0.0, 7500.0), 'boost': (-100.0, 150.0), 'throttle': (0.0, 100.0)};
+    final keys = premiumTraceKeys(app.settings);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final (label, key, color, unit, lo, hi, fmt) in rows)
+        for (var i = 0; i < keys.length; i++)
           Expanded(
-            child: Container(
+            child: Builder(builder: (context) {
+              final key = keys[i];
+              final m = Metrics.byKey[key]!;
+              final (lo, hi) = ranges[key] ?? (m.min, m.max);
+              final color = colors[i];
+              final label = huLabel(m);
+              final unit = _unit(key, imp);
+              String fmt(double? v) => v == null ? '--' : _fmt(key, v, imp);
+              return _press(context, Container(
               padding: EdgeInsets.symmetric(vertical: 10 * s),
               margin: EdgeInsets.only(bottom: 6 * s),
               decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Pm.line))),
@@ -473,9 +580,10 @@ class PremiumMfd extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
+            ), 'premium.trace$i', 'TRACE ${i + 1}', key);
+            }),
           ),
-        Text('Last 30 s · 5 Hz · only on-screen PIDs are polled', style: _t(15, color: Pm.dim, w: FontWeight.w300)),
+        Text('Last 30 s · 5 Hz · long-press a trace to change it', style: _t(15, color: Pm.dim, w: FontWeight.w300)),
       ],
     );
   }
@@ -645,56 +753,3 @@ class _TracePainter extends CustomPainter {
   @override
   bool shouldRepaint(_TracePainter old) => true;
 }
-
-/// The Premium MFD's MENU: adapter/settings, phone layout, recording.
-Future<void> showPremiumMenu(BuildContext context, AppController app, double s,
-        {required VoidCallback onSettings, required VoidCallback onApp}) =>
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.7),
-      builder: (dialogContext) {
-        TextStyle t(double size, {Color color = Pm.text}) =>
-            TextStyle(fontFamily: Pm.label, fontSize: size * s, color: color, letterSpacing: 0.18 * size * s);
-        Widget item(String label, VoidCallback onTap, {Color color = Pm.text}) => InkWell(
-              onTap: onTap,
-              child: Container(
-                width: double.infinity,
-                padding: EdgeInsets.symmetric(vertical: 18 * s, horizontal: 24 * s),
-                decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Pm.line))),
-                child: Text(label, style: t(18, color: color)),
-              ),
-            );
-        return Dialog(
-          backgroundColor: const Color(0xFF0B0D0F),
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14 * s), side: const BorderSide(color: Pm.line)),
-          child: SizedBox(
-            width: 460 * s,
-            child: ListenableBuilder(
-              listenable: app.recorder,
-              builder: (context, _) => Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(24 * s, 20 * s, 24 * s, 12 * s),
-                    child: Align(alignment: Alignment.centerLeft, child: Text('MENU', style: t(16, color: Pm.dim))),
-                  ),
-                  item('ADAPTER & SETTINGS', () {
-                    Navigator.pop(dialogContext);
-                    onSettings();
-                  }),
-                  item('PHONE LAYOUT', () {
-                    Navigator.pop(dialogContext);
-                    onApp();
-                  }),
-                  item(app.recorder.recording ? 'STOP RECORDING' : 'START RECORDING',
-                      () => app.recorder.recording ? app.stopRecording() : app.startRecording(),
-                      color: Pm.danger),
-                  item('CLOSE', () => Navigator.pop(dialogContext), color: Pm.dim),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
