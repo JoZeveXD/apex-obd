@@ -12,6 +12,7 @@ import '../gps/gps_service.dart';
 import '../logging/recorder.dart';
 import '../logging/trip_stats.dart';
 import '../obd/gear_estimator.dart';
+import '../obd/gforce.dart';
 import '../obd/elm327.dart';
 import '../obd/live_data.dart';
 import '../obd/metrics.dart';
@@ -95,6 +96,26 @@ class AppController extends ChangeNotifier {
     if (rpm == null || speed == null) return null;
     return gears.gearFor(rpm: rpm, speedKmh: speed);
   }
+
+  /// G-force from speed changes and GPS heading rate.
+  final gforce = GForce();
+
+  /// Last 30 s of RPM, boost and throttle, for history traces.
+  final history = TraceHistory();
+
+  /// Highest value seen per metric since the last [resetPeaks].
+  final Map<String, double> peaks = {};
+  static const peakKeys = ['boost', 'oil_temp', 'coolant', 'iat', 'voltage', 'rpm', 'speed'];
+
+  void resetPeaks() {
+    peaks.clear();
+    gforce.resetMax();
+    notifyListeners();
+  }
+
+  /// Which tab of the Premium MFD is showing (ENGINE, DRIVING, HISTORY).
+  int premiumTab = 0;
+
   Timer? _recordTimer;
   StreamSubscription<GpsFix>? _fixSub;
   final List<GpsFix> _recentFixes = [];
@@ -147,6 +168,9 @@ class AppController extends ChangeNotifier {
       // A new connection may be a different car: start learning afresh.
       liveTrip = TripStats();
       gears.reset();
+      gforce.reset();
+      history.clear();
+      peaks.clear();
       lapFuels.clear();
       lapFuelL = 0;
     }
@@ -363,6 +387,7 @@ class AppController extends ChangeNotifier {
     _recentFixes.add(fix);
     if (_recentFixes.length > 20) _recentFixes.removeAt(0);
     trail.add((fix.lat, fix.lon));
+    gforce.addFix(fix);
     if (trail.length > 3000) trail.removeRange(0, trail.length - 3000);
     final lap = lapTimer.addFix(fix);
     if (lap != null) {
@@ -421,6 +446,16 @@ class AppController extends ChangeNotifier {
   void _afterPoll(DateTime now) {
     final rpm = live.fresh('rpm', now), speed = live.fresh('speed', now);
     if (rpm != null && speed != null) gears.add(now, rpm: rpm, speedKmh: speed);
+    if (speed != null) gforce.addSpeed(now, speed);
+    for (final k in peakKeys) {
+      final v = live.fresh(k, now);
+      if (v != null && v > (peaks[k] ?? double.negativeInfinity)) peaks[k] = v;
+    }
+    history.maybeAdd(now, {
+      'rpm': rpm,
+      'boost': live.fresh('boost', now),
+      'throttle': live.fresh('throttle', now),
+    });
     final fuel = live.fresh(Metrics.fuelFlow.key, now);
     liveTrip.add(now, speedKmh: speed, rpm: rpm, fuelLph: fuel, coolantC: live.fresh('coolant', now));
     final last = _lastFuelAt;

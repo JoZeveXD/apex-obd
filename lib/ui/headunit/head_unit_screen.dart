@@ -15,6 +15,7 @@ import '../../obd/transport/transport.dart';
 import '../app_scope.dart';
 import '../home_shell.dart';
 import 'gt3_dash.dart';
+import 'premium_mfd.dart';
 import 'hu_model.dart';
 import 'hu_settings.dart';
 
@@ -39,7 +40,7 @@ class _HeadUnitScreenState extends State<HeadUnitScreen> {
     if (_app != null) return;
     final app = AppScope.of(context);
     _app = app;
-    _page = app.settings.dashPage.clamp(0, 1);
+    _page = app.settings.dashPage.clamp(0, 2);
     _pages = PageController(initialPage: _page);
     _enterFullScreen();
     _pageShown(app);
@@ -47,7 +48,7 @@ class _HeadUnitScreenState extends State<HeadUnitScreen> {
     // GT3 page also runs a lap clock and flashing shift lights.
     _tick = Timer.periodic(const Duration(milliseconds: 100), (_) {
       _ticks++;
-      if (mounted && (_page == 1 || _ticks % 5 == 0)) setState(() {});
+      if (mounted && (_page > 0 || _ticks % 5 == 0)) setState(() {});
     });
     // A head unit boots with the ignition: reconnect to the last adapter.
     final last = app.settings.lastAdapter;
@@ -57,13 +58,16 @@ class _HeadUnitScreenState extends State<HeadUnitScreen> {
   }
 
   /// Which metrics the page in front needs polled.
-  List<String> _keys(AppController app) => _page == 1
-      ? gt3Keys(app.settings.gt3Slots)
-      : [..._hero, ...app.settings.headUnitTiles];
+  List<String> _keys(AppController app) => switch (_page) {
+        1 => gt3Keys(app.settings.gt3Slots),
+        2 => premiumKeys,
+        _ => [..._hero, ...app.settings.headUnitTiles],
+      };
 
   void _pageShown(AppController app) {
     app.screenKeys = _keys(app);
     if (_page == 1 && gt3NeedsGps(app.settings.gt3Slots)) app.ensureGps();
+    if (_page == 2) app.ensureGps(); // lateral G comes from the GPS heading
   }
 
   void _enterFullScreen() {
@@ -100,7 +104,7 @@ class _HeadUnitScreenState extends State<HeadUnitScreen> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     return Scaffold(
-      backgroundColor: _page == 1 ? Colors.black : Hu.bg,
+      backgroundColor: _page == 0 ? Hu.bg : Colors.black,
       body: ListenableBuilder(
         listenable: Listenable.merge([app, app.live, app.settings, app.recorder]),
         builder: (context, _) => LayoutBuilder(builder: (context, box) {
@@ -144,6 +148,18 @@ class _HeadUnitScreenState extends State<HeadUnitScreen> {
                       },
                     ).then((_) => _pageShown(app)),
                   ),
+                ),
+              ),
+              PremiumMfd(
+                app: app,
+                s: s,
+                onTab: (i) => setState(() => app.premiumTab = i),
+                onMenu: () => showPremiumMenu(
+                  context,
+                  app,
+                  s,
+                  onSettings: () => showHeadUnitSettings(context, s),
+                  onApp: _openApp,
                 ),
               ),
             ],

@@ -19,12 +19,13 @@ The record button is in the top bar on every tab.
 
 On a landscape screen at least tablet-sized (an Android head unit or a
 tablet), the app opens straight into a full-screen dash. Swipe sideways to
-switch between the two dash pages:
+switch between the three dash pages:
 
 | Page | What it shows |
 | --- | --- |
 | Head-unit dash | RPM arc, big speed, coolant and oil, up to 12 configurable tiles. Tiles turn amber/red at warning/danger thresholds, a banner names the worst one, and if the link drops the last values stay on screen dimmed. |
 | GT3 race dash | Shift lights, gear (learned from RPM/speed and remembered per car), lap time / last / best, live delta to best, fuel laps, and engine panels. The DISPLAY panel has TRACK/STREET presets, six configurable slots, shift point, tank size, start/finish line controls and recording. |
+| Premium MFD | ENGINE: boost, oil and coolant dials with peak (MAX) values and RESET, plus intake, fuel and battery readouts. DRIVING: G-force plot (worked out from speed changes and GPS heading, so no sensor or calibration is needed), gear, speed and input bars. HISTORY: 30-second traces of RPM, boost and throttle. |
 
 Start-up behaviour (auto / always dash / phone layout) is in the head-unit
 dash's SETTINGS → Units & log.
@@ -112,10 +113,11 @@ UI (lib/ui)  ──  AppController (lib/app)  ── GpsService / LapTimer / Rec
   service for location.
 - Manufacturer-specific PIDs for your car (Mode 22), once you know the make
   and model.
-- More dash pages from the design set (Tuner MFD, Premium MFD, Performance MFD).
-- Swap the stand-in fonts for the designs' Barlow / JetBrains Mono / Oxanium.
+- More dash pages from the design set (Tuner MFD, Performance MFD).
+- Transmission temperature on the Premium MFD (needs a make-specific PID).
+- Swap the stand-in fonts for the designs' Barlow / JetBrains Mono / Oxanium / Saira.
 
 ## Credits
 
 Bundled fonts, each with its licence in `assets/fonts/`:
-Roboto Condensed (Apache 2.0) and JetBrains Mono Nerd Font (SIL OFL 1.1).
+Roboto and Roboto Condensed (Apache 2.0) and JetBrains Mono Nerd Font (SIL OFL 1.1).
