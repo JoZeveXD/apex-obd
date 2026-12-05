@@ -111,10 +111,11 @@ void main() {
     await tester.tap(find.text('THEMES'));
     await tester.pumpAndSettle();
     expect(find.byType(ThemesPage), findsOneWidget);
-    for (final title in ['CLASSIC', 'GT3 RACE', 'PREMIUM MFD', 'ANALOG PODS']) {
+    for (final title in ['CLASSIC', 'GT3 RACE', 'PREMIUM MFD', 'ANALOG PODS', 'STREET SPEC']) {
       expect(find.text(title), findsOneWidget, reason: title);
     }
     expect(find.text('IN USE'), findsOneWidget);
+    expect(find.text('Classic'), findsOneWidget, reason: 'the info card names the theme in use');
     await _wait(tester, 1500); // the previews' extra PIDs get polled
     await _shot(tester, 'classic_5_themes');
     await tester.tap(find.text('GT3 RACE'));

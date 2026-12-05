@@ -74,52 +74,31 @@ class _ThemesPageState extends State<ThemesPage> {
         listenable: Listenable.merge([app, app.live, app.settings]),
         builder: (context, _) {
           final current = app.settings.theme;
+          // Three per row; the cell after the last theme explains the page.
+          const cols = 3;
+          final cells = <Widget>[
+            for (final t in DashTheme.values)
+              _ThemeCard(app: app, theme: t, inUse: t == current, s: s, onTap: () => _use(app, t)),
+            _InfoCard(theme: current, s: s, onReset: () => _reset(app)),
+          ];
+          final rows = (cells.length / cols).ceil();
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Two per row, so the previews stay large.
-                    for (var r = 0; r < (DashTheme.values.length / 2).ceil(); r++) ...[
-                      if (r > 0) SizedBox(height: 14 * s),
-                      Expanded(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var c = 0; c < 2; c++) ...[
-                              if (c > 0) SizedBox(width: 14 * s),
-                              Expanded(
-                                child: r * 2 + c < DashTheme.values.length
-                                    ? _ThemeCard(
-                                        app: app,
-                                        theme: DashTheme.values[r * 2 + c],
-                                        inUse: DashTheme.values[r * 2 + c] == current,
-                                        s: s,
-                                        onTap: () => _use(app, DashTheme.values[r * 2 + c]),
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              SizedBox(height: 14 * s),
-              Row(children: [
+              for (var r = 0; r < rows; r++) ...[
+                if (r > 0) SizedBox(height: 14 * s),
                 Expanded(
-                  child: Text(
-                    'Tap a theme to use it. On the dash, long-press any gauge to choose what it shows.',
-                    style: huText(s, 17, color: Hu.dim),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var c = 0; c < cols; c++) ...[
+                        if (c > 0) SizedBox(width: 14 * s),
+                        Expanded(child: r * cols + c < cells.length ? cells[r * cols + c] : const SizedBox.shrink()),
+                      ],
+                    ],
                   ),
                 ),
-                SizedBox(width: 16 * s),
-                HuButton('RESET ${current.title.toUpperCase()} GAUGES', s: s, onTap: () => _reset(app)),
-              ]),
+              ],
             ],
           );
         },
@@ -147,12 +126,11 @@ class _ThemeCard extends StatelessWidget {
         s: s,
         onTap: onTap,
         border: inUse ? Hu.accent : Hu.line,
-        padding: EdgeInsets.all(12 * s),
-        child: Row(
+        padding: EdgeInsets.all(10 * s),
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              flex: 3,
               child: LayoutBuilder(builder: (context, box) {
                 // The real dash, drawn small on the design's 16:9 grid.
                 final ps = math.min(box.maxWidth / 1280, box.maxHeight / 720);
@@ -177,26 +155,53 @@ class _ThemeCard extends StatelessWidget {
                 );
               }),
             ),
-            SizedBox(width: 16 * s),
+            SizedBox(height: 8 * s),
+            Row(children: [
+              Expanded(
+                child: Text(theme.title.toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: huText(s, 20, weight: FontWeight.w700, spacing: 0.04)),
+              ),
+              SizedBox(width: 8 * s),
+              Text(inUse ? 'IN USE' : 'TAP TO USE',
+                  style: huText(s, 14, color: inUse ? Hu.accent : Hu.dim, weight: FontWeight.w500, spacing: 0.06)),
+            ]),
+          ],
+        ),
+      );
+}
+
+/// The theme in use, what it shows, and how to change its gauges.
+class _InfoCard extends StatelessWidget {
+  const _InfoCard({required this.theme, required this.s, required this.onReset});
+  final DashTheme theme;
+  final double s;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) => HuCard(
+        s: s,
+        padding: EdgeInsets.all(14 * s),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            HuLabel('Now using', s: s),
+            SizedBox(height: 4 * s),
+            Text(theme.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: huText(s, 20, weight: FontWeight.w700, color: Hu.accent)),
+            SizedBox(height: 6 * s),
             Expanded(
-              flex: 2,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(theme.title.toUpperCase(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: huText(s, 24, weight: FontWeight.w700, spacing: 0.04)),
-                  SizedBox(height: 6 * s),
-                  Expanded(
-                    child: Text(theme.blurb,
-                        overflow: TextOverflow.fade, style: huText(s, 16, color: Hu.dim, height: 1.3)),
-                  ),
-                  Text(inUse ? 'IN USE' : 'TAP TO USE',
-                      style: huText(s, 16, color: inUse ? Hu.accent : Hu.dim, weight: FontWeight.w500, spacing: 0.06)),
-                ],
+              child: Text(
+                'Tap a theme to use it. On the dash, long-press a gauge to choose what it shows.\n\n${theme.blurb}',
+                overflow: TextOverflow.fade,
+                style: huText(s, 15, color: Hu.dim, height: 1.3),
               ),
             ),
+            SizedBox(height: 8 * s),
+            HuButton('RESET GAUGES', s: s, size: 16, onTap: onReset),
           ],
         ),
       );
