@@ -82,6 +82,9 @@ class LiveData extends ChangeNotifier {
     }
     final map = fresh('map', now), baro = fresh('baro', now) ?? 101.3;
     if (map != null) _values[Metrics.boost.key] = Reading(map - baro, now);
+    // Measured (wideband) lambda when the car has one, else what the ECU asks for.
+    final lambda = fresh('lambda_b1s1_i', now) ?? fresh('lambda_b1s1', now) ?? fresh('cmd_lambda', now);
+    if (lambda != null) _values[Metrics.afr.key] = Reading(lambda * 14.7, now);
   }
 
   /// Fuel flow in L/h, best source first:

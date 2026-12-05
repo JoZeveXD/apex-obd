@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../gps/geo.dart';
 import '../../track/lap_timer.dart';
-import '../theme.dart';
+import '../kit.dart';
 
 /// Draws a GPS path, fitted to the box, without map tiles (works offline).
 class TrackMap extends StatelessWidget {
@@ -27,7 +27,7 @@ class TrackMap extends StatelessWidget {
   Widget build(BuildContext context) {
     if (path.isEmpty && outline.isEmpty) {
       return const Center(
-        child: Text('No GPS path yet', style: TextStyle(color: AppColors.textDim)),
+        child: Text('No GPS path yet', style: TextStyle(color: Hu.dim)),
       );
     }
     return CustomPaint(
@@ -85,14 +85,14 @@ class _MapPainter extends CustomPainter {
           build([...outline, outline.first]),
           stroke
             ..strokeWidth = 10
-            ..color = AppColors.surfaceHigh);
+            ..color = Hu.line);
     }
     if (path.length > 1) {
       canvas.drawPath(
           build(path),
           stroke
             ..strokeWidth = 2.5
-            ..color = AppColors.accent.withValues(alpha: 0.85));
+            ..color = Hu.accent.withValues(alpha: 0.85));
     }
     final l = line;
     if (l != null) {
@@ -112,8 +112,8 @@ class _MapPainter extends CustomPainter {
     final pos = position;
     if (pos != null) {
       final o = toPx(pos.$1, pos.$2);
-      canvas.drawCircle(o, 10, Paint()..color = AppColors.accent.withValues(alpha: 0.25));
-      canvas.drawCircle(o, 5, Paint()..color = AppColors.accent);
+      canvas.drawCircle(o, 10, Paint()..color = Hu.accent.withValues(alpha: 0.25));
+      canvas.drawCircle(o, 5, Paint()..color = Hu.accent);
     }
   }
 

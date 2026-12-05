@@ -9,6 +9,7 @@ import 'package:apex_obd/main.dart';
 import 'package:apex_obd/obd/transport/transport.dart';
 import 'package:apex_obd/sim/demo_car.dart';
 import 'package:apex_obd/track/lap_timer.dart';
+import 'package:apex_obd/ui/headunit/classic_dash.dart';
 import 'package:apex_obd/ui/headunit/gt3_dash.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -61,7 +62,7 @@ void _replay(AppController app, List<GpsFix> fixes, {Duration lag = Duration.zer
 }
 
 void main() {
-  testWidgets('GT3 dash: laps, lap hold, display panel, presets, REC, gears saved', (tester) async {
+  testWidgets('GT3 dash: laps, lap hold, display panel, presets, REC, long-press, gears saved', (tester) async {
     await tester.runAsync(loadTestFonts);
     final tmp = Directory.systemTemp.createTempSync('apex_gt3');
     addTearDown(() => tmp.deleteSync(recursive: true));
@@ -140,11 +141,39 @@ void main() {
     expect(find.text('18'), findsOneWidget);
     expect(tmp.listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.csv')), isNotEmpty);
 
-    // Swipe back to the head-unit dash.
+    // Long-press a slot for engine data, and a bottom panel for another metric.
+    await tester.longPress(find.text('RANGE'));
+    await tester.pumpAndSettle();
+    expect(find.text('SLOT · LEFT · TOP'), findsOneWidget);
+    expect(find.text('Lap time'), findsOneWidget, reason: 'dash data is offered too');
+    await tester.tap(find.text('Coolant temperature'));
+    await tester.pumpAndSettle();
+    expect(settings.gt3Slots[0], 'coolant');
+    expect(find.text('COOLANT'), findsOneWidget);
+    await tester.longPress(find.text('WATER'));
+    await tester.pumpAndSettle();
+    expect(find.text('BOTTOM PANEL 1'), findsOneWidget);
+    await tester.tap(find.text('Mass air flow'));
+    await tester.pumpAndSettle();
+    expect(settings.gauges['gt3.panel0'], 'maf');
+    expect(find.text('MAF'), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
+    await tester.pump();
+    expect(app.live.fresh('maf'), isNotNull);
+    await _shot(tester, 'gt3_6_custom');
+
+    // No swiping between dashes any more: MENU → THEMES switches.
     await tester.fling(find.byType(Gt3Dash), const Offset(800, 0), 2000);
     await tester.pumpAndSettle();
-    expect(find.text('SETTINGS'), findsOneWidget);
-    expect(settings.dashPage, 0);
+    expect(find.byType(Gt3Dash), findsOneWidget);
+    await tester.tap(find.text('MENU'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('THEMES'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CLASSIC'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ClassicDash), findsOneWidget);
+    expect(settings.theme, DashTheme.classic);
 
     // Disconnecting keeps this car's learned gears for next time.
     await tester.runAsync(app.disconnect);

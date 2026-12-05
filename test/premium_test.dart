@@ -4,8 +4,8 @@ import 'package:apex_obd/app/app_controller.dart';
 import 'package:apex_obd/app/settings.dart';
 import 'package:apex_obd/main.dart';
 import 'package:apex_obd/obd/transport/transport.dart';
-import 'package:apex_obd/ui/headunit/gt3_dash.dart';
 import 'package:apex_obd/ui/headunit/premium_mfd.dart';
+import 'package:apex_obd/ui/pages/menu_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,7 +19,7 @@ Future<void> _shot(WidgetTester tester, String name) async {
 }
 
 void main() {
-  testWidgets('Premium MFD: engine dials, driving, history, reset, menu', (tester) async {
+  testWidgets('Premium MFD: engine dials, driving, history, reset, long-press, menu', (tester) async {
     await tester.runAsync(loadTestFonts);
     tester.view.physicalSize = const Size(1280, 720);
     tester.view.devicePixelRatio = 1.0;
@@ -70,19 +70,39 @@ void main() {
     expect(app.peaks, isEmpty);
     expect(app.gforce.max, 0);
 
-    // MENU opens and closes.
+    // Long-press a dial: engine load instead of boost, with its own peak.
+    await tester.longPress(find.text('BOOST'));
+    await tester.pumpAndSettle();
+    expect(find.text('DIAL 1'), findsOneWidget);
+    await tester.tap(find.text('Calculated engine load'));
+    await tester.pumpAndSettle();
+    expect(settings.gauges['premium.dial0'], 'load');
+    expect(find.text('LOAD'), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(app.peaks['load'], isNotNull);
+    expect(find.textContaining(RegExp(r'^MAX [−-]?\d')), findsNWidgets(3));
+
+    // A history trace: coolant instead of throttle.
+    await tester.tap(find.text('HISTORY'));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.longPress(find.text('THROTTLE'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Coolant temperature'));
+    await tester.pumpAndSettle();
+    expect(app.historyKeys, ['rpm', 'boost', 'coolant']);
+    await tester.tap(find.text('ENGINE'));
+    await tester.pump(const Duration(milliseconds: 150));
+
+    // MENU opens the main menu; BACK TO DASH returns.
     await tester.tap(find.text('MENU'));
     await tester.pumpAndSettle();
-    expect(find.text('ADAPTER & SETTINGS'), findsOneWidget);
-    expect(find.text('START RECORDING'), findsOneWidget);
-    await tester.tap(find.text('CLOSE'));
+    expect(find.byType(MenuPage), findsOneWidget);
+    expect(find.text('START REC'), findsOneWidget);
+    await tester.tap(find.text('BACK TO DASH'));
     await tester.pumpAndSettle();
-
-    // Swipe right goes back to the GT3 dash.
-    await tester.fling(find.byType(PremiumMfd), const Offset(800, 0), 2000);
-    await tester.pumpAndSettle();
-    expect(find.byType(Gt3Dash), findsOneWidget);
-    expect(settings.dashPage, 1);
+    expect(find.byType(PremiumMfd), findsOneWidget);
+    expect(settings.theme, DashTheme.premium);
 
     await tester.runAsync(app.disconnect);
     await tester.pump();

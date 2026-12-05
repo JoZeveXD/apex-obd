@@ -8,9 +8,8 @@ import '../obd/transport/transport.dart';
 import '../obd/transport/wifi_transport.dart';
 import '../track/lap_timer.dart';
 
-/// When the app opens straight into the full-screen head-unit dash.
-/// Auto: when the screen is landscape and big enough to be a head unit or tablet.
-enum HeadUnitMode { auto, always, never }
+/// The gauge theme on the main screen.
+enum DashTheme { classic, gt3, premium, pods }
 
 /// User preferences, persisted with shared_preferences.
 class Settings extends ChangeNotifier {
@@ -38,13 +37,19 @@ class Settings extends ChangeNotifier {
     if (activeTrack != null && activeTrack! >= tracks.length) activeTrack = null;
     headUnitTiles = _prefs.getStringList('headUnitTiles') ?? List.of(defaultHeadUnitTiles);
     headUnitTiles.removeWhere((k) => !Metrics.byKey.containsKey(k));
-    headUnitMode = HeadUnitMode.values.asNameMap()[_prefs.getString('headUnitMode')] ??
-        HeadUnitMode.auto;
     tankL = _prefs.getDouble('tankL');
     shiftRpm = _prefs.getInt('shiftRpm') ?? 6800;
     final slots = _prefs.getStringList('gt3Slots');
     gt3Slots = slots != null && slots.length == 6 ? slots : List.of(gt3Track);
-    dashPage = _prefs.getInt('dashPage') ?? 0;
+    // Stored under its old name so an update keeps the dash you had.
+    final page = _prefs.getInt('dashPage') ?? 0;
+    theme = DashTheme.values[page.clamp(0, DashTheme.values.length - 1)];
+    try {
+      final raw = jsonDecode(_prefs.getString('gauges') ?? '{}') as Map<String, dynamic>;
+      for (final e in raw.entries) {
+        if (e.value is String) gauges[e.key] = e.value as String;
+      }
+    } catch (_) {}
   }
 
   /// Fuel tank capacity, for fuel laps and range. Null = unknown.
@@ -58,8 +63,44 @@ class Settings extends ChangeNotifier {
   static const gt3Track = ['lapTime', 'last', 'best', 'delta', 'lap', 'fuelLaps'];
   static const gt3Street = ['range', 'trip', 'clock', 'inst', 'avg', 'ambient'];
 
-  /// Which full-screen dash page was showing last (0 = head unit, 1 = GT3).
-  late int dashPage;
+  late DashTheme theme;
+
+  /// What each changeable gauge shows, keyed "theme.slot" (see the dashes).
+  /// A slot that is not here shows its theme's default.
+  final Map<String, String> gauges = {};
+
+  String gauge(String slot, String fallback) => gauges[slot] ?? fallback;
+
+  /// Points [slot] at metric [key]; null puts it back to the default.
+  void setGauge(String slot, String? key) {
+    key == null ? gauges.remove(slot) : gauges[slot] = key;
+    _prefs.setString('gauges', jsonEncode(gauges));
+    notifyListeners();
+  }
+
+  /// Puts every gauge of [theme] (or of all themes) back to its default.
+  void resetGauges([DashTheme? theme]) {
+    switch (theme) {
+      case null:
+        gauges.clear();
+        headUnitTiles = List.of(defaultHeadUnitTiles);
+        gt3Slots = List.of(gt3Track);
+      case DashTheme.classic:
+        gauges.removeWhere((k, _) => k.startsWith('classic.'));
+        headUnitTiles = List.of(defaultHeadUnitTiles);
+      case DashTheme.gt3:
+        gauges.removeWhere((k, _) => k.startsWith('gt3.'));
+        gt3Slots = List.of(gt3Track);
+      case DashTheme.premium:
+        gauges.removeWhere((k, _) => k.startsWith('premium.'));
+      case DashTheme.pods:
+        gauges.removeWhere((k, _) => k.startsWith('pods.'));
+    }
+    _prefs.setString('gauges', jsonEncode(gauges));
+    _prefs.setStringList('headUnitTiles', headUnitTiles);
+    _prefs.setStringList('gt3Slots', gt3Slots);
+    notifyListeners();
+  }
 
   void setTank(double? litres) {
     tankL = litres;
@@ -79,9 +120,10 @@ class Settings extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setDashPage(int page) {
-    dashPage = page;
-    _prefs.setInt('dashPage', page);
+  void setTheme(DashTheme t) {
+    theme = t;
+    _prefs.setInt('dashPage', t.index);
+    notifyListeners();
   }
 
   /// Learned gear ratios per car, keyed by VIN (or adapter when no VIN).
@@ -100,22 +142,15 @@ class Settings extends ChangeNotifier {
 
   void forgetGearProfile(String car) => _prefs.remove('gears:$car');
 
-  /// Bottom-row tiles of the head-unit dash (the hero row is fixed).
+  /// Bottom-row tiles of the classic dash.
   static const defaultHeadUnitTiles = [
     'throttle', 'fuel_level', 'economy', 'iat', 'voltage', 'load',
   ];
   late List<String> headUnitTiles;
-  late HeadUnitMode headUnitMode;
 
   void setHeadUnitTiles(List<String> keys) {
     headUnitTiles = keys;
     _prefs.setStringList('headUnitTiles', keys);
-    notifyListeners();
-  }
-
-  void setHeadUnitMode(HeadUnitMode mode) {
-    headUnitMode = mode;
-    _prefs.setString('headUnitMode', mode.name);
     notifyListeners();
   }
 

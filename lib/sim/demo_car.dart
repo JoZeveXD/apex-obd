@@ -184,7 +184,7 @@ class DemoCar {
 
   // Engine and vehicle state, metric units.
   double speedKmh = 0, rpm = 850, throttle = 0, pedal = 0, load = 20;
-  double mapKpa = 32, mafGs = 2.5, timing = 12, lambda = 1.0, o2Volts = 0.45;
+  double mapKpa = 32, mafGs = 2.5, timing = 12, lambda = 1.0, lambdaMeasured = 1.0, o2Volts = 0.45;
   double coolant = 46, oil = 40, iat = 24, catTemp = 420;
   final double ambient = 18, baro = 101;
   double voltage = 14.2, fuelLevel = 63, stft = 0, ltft = 3.1;
@@ -296,6 +296,9 @@ class DemoCar {
     mafGs = rho * _displacementL / 1000 * 0.88 * rpm / 120 * 1000;
     lambda = open > 0.85 ? 0.87 : 1.0;
     stft = (_rng.nextDouble() - 0.5) * 6;
+    // Wideband sensor: follows the target, goes lean on overrun fuel cut.
+    final target = a < -1 && rpm > 1500 ? 1.3 : lambda;
+    lambdaMeasured += (target * (1 + stft / 300) - lambdaMeasured) * math.min(1, dt * 4);
     o2Volts = open > 0.85
         ? 0.86
         : 0.45 + 0.4 * math.sin(runTime * 2 * math.pi * 1.2);

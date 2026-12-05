@@ -1,107 +1,134 @@
-// Drives the whole app in demo mode on a phone-sized screen. Fails on layout
-// overflows or exceptions in any tab. With `--update-goldens` it also writes
-// screenshots to test/goldens/ when SCREENSHOTS=1 (real fonts are loaded so
-// they are readable):
-//   SCREENSHOTS=1 flutter test test/app_smoke_test.dart --update-goldens
-// They are not compared otherwise: the demo car moves, so pixels differ per run.
-import 'dart:io';
-
+// Drives the whole app in demo mode on a phone held in landscape (the app
+// is landscape-only): the dash, the menu and every page. Fails on layout
+// overflows or exceptions. Screenshots (SCREENSHOTS=1 ... --update-goldens)
+// go to test/goldens/; they are not compared, since the demo car moves.
 import 'package:apex_obd/app/app_controller.dart';
 import 'package:apex_obd/app/settings.dart';
 import 'package:apex_obd/main.dart';
 import 'package:apex_obd/obd/transport/transport.dart';
-import 'package:flutter/services.dart';
+import 'package:apex_obd/ui/headunit/classic_dash.dart';
+import 'package:apex_obd/ui/kit.dart';
+import 'package:apex_obd/ui/pages/logs_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> _loadFonts() async {
-  final dir = '${Platform.environment['FLUTTER_ROOT'] ?? '${Platform.environment['HOME']}/development/flutter'}'
-      '/bin/cache/artifacts/material_fonts';
-  Future<void> load(String family, List<String> files) async {
-    final loader = FontLoader(family);
-    for (final f in files) {
-      final file = File('$dir/$f');
-      if (!file.existsSync()) return;
-      final bytes = await file.readAsBytes();
-      loader.addFont(Future.value(ByteData.view(bytes.buffer)));
-    }
-    await loader.load();
-  }
+import 'support/fonts.dart';
 
-  await load('Roboto', ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf', 'Roboto-Black.ttf']);
-  await load('MaterialIcons', ['MaterialIcons-Regular.otf']);
-}
-
-final _screenshots = Platform.environment['SCREENSHOTS'] == '1';
-
-Future<void> _shot(String name) async {
-  if (!_screenshots) return;
+Future<void> _shot(WidgetTester tester, String name) async {
+  if (!screenshotsEnabled) return;
+  await tester.pump(const Duration(milliseconds: 300));
   await expectLater(find.byType(ApexApp), matchesGoldenFile('goldens/$name.png'));
 }
 
+Future<void> _wait(WidgetTester tester, int ms) async {
+  await tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
+  await tester.pump();
+}
+
+Future<void> _open(WidgetTester tester, String tile) async {
+  await tester.tap(find.text(tile));
+  await tester.pumpAndSettle();
+}
+
+/// The page's back button (dash previews have their own MENU buttons).
+Future<void> _back(WidgetTester tester, [String label = 'MENU']) async {
+  await tester.tap(find.widgetWithText(HuButton, label));
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  testWidgets('demo mode: every tab renders without errors', (tester) async {
-    await tester.runAsync(_loadFonts);
-    tester.view.physicalSize = const Size(1080, 2340);
+  testWidgets('phone in landscape: dash, menu and every page', (tester) async {
+    await tester.runAsync(loadTestFonts);
+    tester.view.physicalSize = const Size(2340, 1080);
     tester.view.devicePixelRatio = 2.75;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
-    final settings = await tester.runAsync(Settings.load);
-    final app = AppController(settings!);
+    final settings = (await tester.runAsync(Settings.load))!;
+    final app = AppController(settings);
     // Plugins (path_provider, geolocator, wakelock) do not exist in widget
     // tests; the app must tolerate that, which is itself worth checking.
     await tester.pumpWidget(ApexApp(controller: app));
     await tester.pump();
-    expect(find.text('Not connected'), findsOneWidget);
-    await _shot('0_disconnected');
+    expect(find.byType(ClassicDash), findsOneWidget, reason: 'phones open the same dash');
+    expect(find.textContaining('Not connected'), findsOneWidget);
 
     final ok = await tester.runAsync(() => app.connect(const TransportSpec.demo()));
     expect(ok, isTrue, reason: app.message);
     expect(app.state, LinkState.connected);
-    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 6)));
-    await tester.pump();
-    expect(find.text('RPM'), findsWidgets);
-    await _shot('1_dashboard');
+    await _wait(tester, 6000);
+    expect(find.text('RPM · rpm'), findsOneWidget);
+    await _shot(tester, 'phone_1_dash');
 
-    // Track tab.
-    await tester.tap(find.text('Track'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 2)));
-    await tester.pump();
+    // Menu.
+    await _open(tester, 'MENU');
+    expect(find.text('FAULT CODES'), findsOneWidget);
+    await _shot(tester, 'phone_2_menu');
+
+    // Track: demo GPS, lap clock, map.
+    await _open(tester, 'TRACK');
+    await _wait(tester, 2000);
     expect(find.textContaining('Demo GPS'), findsOneWidget);
-    await _shot('2_track');
+    expect(find.text('MARK LINE HERE'), findsOneWidget);
+    await _shot(tester, 'phone_3_track');
+    await _back(tester);
 
-    // Codes tab: scan.
-    await tester.tap(find.text('Codes'));
-    await tester.pump();
-    expect(find.text('Scan for codes'), findsOneWidget);
-    // The demo adapter replies on real timers, so the scan runs in real time
-    // (what the button calls) rather than through a fake-clock tap.
+    // Fault codes: scan, then clear asks first and cancelling sends nothing.
+    await _open(tester, 'FAULT CODES');
+    expect(find.text('SCAN FOR CODES'), findsOneWidget);
+    // The demo adapter replies on real timers, so run the scan in real time.
     await tester.runAsync(app.readCodes);
     await tester.pump();
     expect(find.text('P0301'), findsOneWidget);
     expect(find.text('Cylinder 1 misfire detected'), findsOneWidget);
-    await _shot('3_codes');
-
-    // Clear asks for confirmation; cancelling sends nothing.
-    await tester.tap(find.text('Clear'));
+    expect(find.text('Check-engine light ON'), findsOneWidget);
+    await _shot(tester, 'phone_4_codes');
+    await tester.tap(find.text('CLEAR CODES'));
     await tester.pumpAndSettle();
     expect(find.text('Clear fault codes?'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
+    await tester.tap(find.text('CANCEL'));
     await tester.pumpAndSettle();
     expect(app.dtcReport!.codes, hasLength(4));
+    await _back(tester);
+    expect(find.textContaining('4 codes'), findsOneWidget, reason: 'the menu tile shows the result');
 
-    // Logs tab (no recordings in a test environment).
-    await tester.tap(find.text('Logs'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
-    await tester.pump();
+    // Logs (no recordings in a test environment).
+    await _open(tester, 'LOGS');
+    await _wait(tester, 300);
+    expect(find.byType(LogsPage), findsOneWidget);
+    await _back(tester);
 
-    // Connect screen while connected.
-    await tester.tap(find.byType(ActionChip));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Connected to Demo car'), findsOneWidget);
+    // Adapter: what the car reported.
+    await _open(tester, 'ADAPTER');
     expect(find.text('APEXDEMO000000001'), findsOneWidget);
-    await _shot('4_connected');
+    expect(find.text('Demo car'), findsOneWidget);
+    await _shot(tester, 'phone_5_adapter');
+    await _back(tester);
+
+    // Settings: every tab.
+    await _open(tester, 'SETTINGS');
+    for (final tab in ['Layout', 'Vehicle & laps', 'Adapter log', 'About', 'Units & log']) {
+      await tester.tap(find.text(tab));
+      await tester.pump();
+      if (tab == 'Layout') {
+        expect(find.text('Mass air flow'), findsOneWidget);
+        await _shot(tester, 'phone_6_settings_layout');
+      }
+    }
+    await tester.tap(find.text('Imperial (°F, mph, psi)'));
+    await tester.pump();
+    expect(settings.imperial, isTrue);
+    await _back(tester);
+
+    // Themes: four live previews fit on a phone.
+    await _open(tester, 'THEMES');
+    await _wait(tester, 1000);
+    expect(find.text('ANALOG PODS'), findsOneWidget);
+    await _shot(tester, 'phone_7_themes');
+    await _back(tester);
+
+    await _open(tester, 'BACK TO DASH');
+    expect(find.text('SPEED · mph'), findsOneWidget);
 
     await tester.runAsync(app.disconnect);
     await tester.pump();

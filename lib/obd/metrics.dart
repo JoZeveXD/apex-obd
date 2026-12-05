@@ -129,7 +129,18 @@ abstract final class Metrics {
     requires: [Pids.map, Pids.baro],
   );
 
-  static const derived = [fuelFlow, economy, boost];
+  static const afr = Metric(
+    key: 'afr',
+    name: 'Air-fuel ratio (petrol)',
+    short: 'AFR',
+    unit: ':1',
+    min: 8,
+    max: 20,
+    decimals: 1,
+    requires: [Pids.lambdaWideCurrent, Pids.lambdaWide, Pids.commandedLambda],
+  );
+
+  static const derived = [fuelFlow, economy, boost, afr];
 
   static final List<Metric> all = [
     ...Pids.all.map(Metric.fromPid),

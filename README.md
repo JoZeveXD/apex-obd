@@ -4,39 +4,47 @@ An Android OBD2 app (Flutter) for an ELM327-compatible adapter: live gauges,
 fault codes, GPS lap timer, and trip/track logging. A built-in demo car makes
 every feature usable without an adapter.
 
-## Features
+## How it is laid out
 
-| Tab | What it does |
+The app runs in landscape on every device (phone, tablet or Android head
+unit) and opens straight into a full-screen dash. Everything is drawn in the
+style of the original head-unit mockup.
+
+- **Dash:** the gauge theme you picked. **Long-press any gauge** to choose
+  what it shows: any of the 40 standard PIDs or 4 calculated values. Only data
+  on screen is polled, so fewer gauges means a faster refresh. Your choices
+  are saved.
+- **THEMES:** live previews of every gauge theme. Tap one to use it.
+- **MENU:** big tiles for everything else, each with a live status line.
+
+| Theme | What it shows |
 | --- | --- |
-| Dashboard | RPM and speed dials plus a configurable grid of 40 standard PIDs and 3 calculated values (fuel flow, economy, boost). Only PIDs your car reports as supported are offered. |
-| Track | GPS lap timer against a start/finish line you mark while driving. Crossing times are interpolated between GPS fixes. Shows live delta to your best lap, last/best lap, a live map and a lap list. Works with GPS alone, no adapter needed. |
-| Codes | Reads stored, pending and permanent codes from every module, with descriptions. Also shows the freeze frame, check-engine light state and emissions readiness monitors. Clear codes asks for confirmation first. |
-| Logs | Each recording is a CSV (5 rows/s: GPS + engine data) plus a summary: distance, time, average/top speed, fuel used, economy, max RPM/coolant, laps. Share the CSV from the detail page. |
+| Classic | The original mockup: RPM arc, big speed, coolant and oil, and up to 12 tiles. Tiles turn amber or red at warning/danger thresholds, and a banner names the worst one. If the link drops, the last values stay on screen dimmed. |
+| GT3 race | Shift lights, gear (learned from RPM/speed and remembered per car), lap time / last / best, live delta to best, and fuel laps. Its SET panel has TRACK/STREET presets, shift point, tank size and start/finish line controls. |
+| Premium MFD | ENGINE: dials with peak (MAX) values and RESET, plus three readouts. DRIVING: G-force plot (worked out from speed changes and GPS heading, so no sensor or calibration is needed), gear, speed and input bars. HISTORY: 30-second traces. |
+| Analog pods | Six half-circle gauges (boost, battery, oil temp, RPM ×1000 with TPS, AFR, water temp) with colour zones, a filled value sweep and segmented digits. Long-press a pod to change it, or its bottom edge for the small readout. |
 
-The record button is in the top bar on every tab.
-
-### Head-unit mode
-
-On a landscape screen at least tablet-sized (an Android head unit or a
-tablet), the app opens straight into a full-screen dash. Swipe sideways to
-switch between the three dash pages:
-
-| Page | What it shows |
+| Menu page | What it does |
 | --- | --- |
-| Head-unit dash | RPM arc, big speed, coolant and oil, up to 12 configurable tiles. Tiles turn amber/red at warning/danger thresholds, a banner names the worst one, and if the link drops the last values stay on screen dimmed. |
-| GT3 race dash | Shift lights, gear (learned from RPM/speed and remembered per car), lap time / last / best, live delta to best, fuel laps, and engine panels. The DISPLAY panel has TRACK/STREET presets, six configurable slots, shift point, tank size, start/finish line controls and recording. |
-| Premium MFD | ENGINE: boost, oil and coolant dials with peak (MAX) values and RESET, plus intake, fuel and battery readouts. DRIVING: G-force plot (worked out from speed changes and GPS heading, so no sensor or calibration is needed), gear, speed and input bars. HISTORY: 30-second traces of RPM, boost and throttle. |
+| Track | GPS lap timer against a start/finish line you mark while driving. Crossing times are interpolated between GPS fixes. Shows the live delta to your best lap, last/best lap, a live map and a lap list. Works with GPS alone, no adapter needed. |
+| Fault codes | Reads stored, pending and permanent codes from every module, with descriptions. Also shows the freeze frame, check-engine light state and emissions readiness monitors. Clearing codes asks for confirmation first. |
+| Logs | Each recording is a CSV (5 rows/s: GPS + engine data) plus a summary: distance, time, average/top speed, fuel used, economy, max RPM/coolant, and laps. Share the CSV from the detail page. |
+| Adapter | Demo car, Wi-Fi or Bluetooth LE adapters, the connect steps, and what the car reported (protocol, VIN, modules, supported PIDs). |
+| Settings | Units, recording, the classic dash's tiles, engine size, tank, shift point, minimum lap time, saved lines, and the adapter traffic log. |
 
-Start-up behaviour (auto / always dash / phone layout) is in the head-unit
-dash's SETTINGS → Units & log.
+Start or stop a recording from the menu (START REC), or from the Track and Logs pages.
 
 ## Screenshots
 
 All from the built-in demo car.
 
-| Phone dashboard | Track | Head-unit dash | GT3 race dash |
+| Classic dash | Themes | Menu | Change a gauge |
 | --- | --- | --- | --- |
-| ![Dashboard](test/goldens/1_dashboard.png) | ![Track](test/goldens/2_track.png) | ![Head-unit dash](test/goldens/hu_1_live.png) | ![GT3 race dash](test/goldens/gt3_1_track.png) |
+| ![Classic dash](test/goldens/classic_1_live.png) | ![Themes](test/goldens/classic_5_themes.png) | ![Menu](test/goldens/classic_6_menu.png) | ![Gauge picker](test/goldens/classic_3_picker.png) |
+
+| GT3 race | Premium MFD | Analog pods | Fault codes (phone) |
+| --- | --- | --- | --- |
+| ![GT3 race dash](test/goldens/gt3_1_track.png) | ![Premium MFD](test/goldens/pm_1_engine.png) | ![Analog pods](test/goldens/pods_1_live.png) | ![Fault codes](test/goldens/phone_4_codes.png) |
 
 Regenerate them with `SCREENSHOTS=1 flutter test --update-goldens`.
 
@@ -45,7 +53,7 @@ Regenerate them with `SCREENSHOTS=1 flutter test --update-goldens`.
 ```bash
 export PATH=$HOME/development/flutter/bin:$PATH
 flutter pub get
-flutter test                 # unit + UI smoke tests
+flutter test                 # unit + UI tests
 flutter run                  # with an Android phone plugged in (USB debugging on)
 flutter build apk --release --split-per-abi
 ```
@@ -56,12 +64,12 @@ your own phone. Set up a real signing key before you distribute the app.
 
 ## Testing without a car
 
-1. **Demo car (in the app):** Connect → Start demo. A simulated 2.0 L petrol
+1. **Demo car (in the app):** MENU → ADAPTER → Demo car. A simulated 2.0 L petrol
    car laps a 2 km circuit (about 56 s a lap) with matching GPS, so laps get timed. It has
    stored, pending and permanent codes to read and clear.
 2. **Laptop simulator over Wi-Fi:** `python3 tool/elm327_sim.py` (no
-   dependencies). In the app: Connect → Wi-Fi → your computer's LAN IP,
-   port 35000. Add `-v` to see every command, or `--drop-prompt-every 7` /
+   dependencies). In the app: MENU → ADAPTER → Wi-Fi adapter → EDIT, then enter
+   your computer's LAN IP and port 35000. Add `-v` to see every command, or `--drop-prompt-every 7` /
    `--no-data-every 5` to test how the app copes with a flaky adapter.
 3. **Automated:** `SIM_PORT=35099 flutter test test/sim_wifi_test.dart`, with
    the simulator started on that port, runs a full session over a real socket.
@@ -113,7 +121,7 @@ UI (lib/ui)  ──  AppController (lib/app)  ── GpsService / LapTimer / Rec
   service for location.
 - Manufacturer-specific PIDs for your car (Mode 22), once you know the make
   and model.
-- More dash pages from the design set (Tuner MFD, Performance MFD).
+- More themes from the design set (Tuner MFD, Performance MFD).
 - Transmission temperature on the Premium MFD (needs a make-specific PID).
 - Swap the stand-in fonts for the designs' Barlow / JetBrains Mono / Oxanium / Saira.
 
