@@ -27,6 +27,7 @@ Future<void> loadTestFonts() async {
   await load('DashLabel', ['assets/fonts/RobotoCondensed-Regular.ttf', 'assets/fonts/RobotoCondensed-Bold.ttf']);
   await load('DashMono', ['assets/fonts/JetBrainsMonoNerdFont-Regular.ttf', 'assets/fonts/JetBrainsMonoNerdFont-Bold.ttf']);
   await load('DashRace', ['assets/fonts/JetBrainsMonoNerdFont-Bold.ttf']);
+  await load('DashThin', ['assets/fonts/Roboto-Thin.ttf', 'assets/fonts/Roboto-Light.ttf']);
 }
 
 final bool screenshotsEnabled = Platform.environment['SCREENSHOTS'] == '1';

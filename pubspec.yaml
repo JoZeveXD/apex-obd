@@ -73,6 +73,13 @@ flutter:
         - asset: assets/fonts/JetBrainsMonoNerdFont-Regular.ttf
         - asset: assets/fonts/JetBrainsMonoNerdFont-Bold.ttf
           weight: 700
+    # Premium MFD numbers (the design uses Saira ExtraLight/Light).
+    - family: DashThin
+      fonts:
+        - asset: assets/fonts/Roboto-Thin.ttf
+          weight: 100
+        - asset: assets/fonts/Roboto-Light.ttf
+          weight: 300
     # GT3 dash numbers (the design uses Oxanium); same file until swapped.
     - family: DashRace
       fonts:
