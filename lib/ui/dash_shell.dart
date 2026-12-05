@@ -17,6 +17,7 @@ import 'headunit/classic_dash.dart';
 import 'headunit/gt3_dash.dart';
 import 'headunit/pods_dash.dart';
 import 'headunit/premium_mfd.dart';
+import 'headunit/street_dash.dart';
 import 'pages/menu_page.dart';
 import 'pages/themes_page.dart';
 
@@ -26,6 +27,7 @@ extension DashThemeInfo on DashTheme {
         DashTheme.gt3 => 'GT3 race',
         DashTheme.premium => 'Premium MFD',
         DashTheme.pods => 'Analog pods',
+        DashTheme.street => 'Street spec',
       };
 
   String get blurb => switch (this) {
@@ -36,6 +38,8 @@ extension DashThemeInfo on DashTheme {
         DashTheme.premium => 'Fine-lined dials with peak hold, a G-force plot with gear and inputs, and '
             '30-second history traces.',
         DashTheme.pods => 'Six analogue half-circle gauges with colour zones and digital readouts.',
+        DashTheme.street => 'Three race displays tuned for the road: bar-graph tach, segmented ring and round arc, '
+            'scaled to your shift point. Swipe between them.',
       };
 }
 
@@ -45,6 +49,7 @@ List<String> dashKeys(Settings st, [DashTheme? theme]) => switch (theme ?? st.th
       DashTheme.gt3 => gt3Keys(st),
       DashTheme.premium => premiumKeys(st),
       DashTheme.pods => podsKeys(st),
+      DashTheme.street => streetKeys(st),
     };
 
 /// Whether the theme in use needs GPS (lap slots, lateral G).
@@ -73,6 +78,7 @@ Widget buildDash(
         ),
       DashTheme.premium => PremiumMfd(app: app, s: s, onTab: onPremiumTab, onMenu: onMenu),
       DashTheme.pods => PodsDash(app: app, s: s, onMenu: onMenu),
+      DashTheme.street => StreetDash(app: app, s: s, onMenu: onMenu),
     };
 
 /// Locks the app to landscape and hides the system bars.

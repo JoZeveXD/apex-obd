@@ -9,7 +9,7 @@ import '../obd/transport/wifi_transport.dart';
 import '../track/lap_timer.dart';
 
 /// The gauge theme on the main screen.
-enum DashTheme { classic, gt3, premium, pods }
+enum DashTheme { classic, gt3, premium, pods, street }
 
 /// User preferences, persisted with shared_preferences.
 class Settings extends ChangeNotifier {
@@ -44,6 +44,7 @@ class Settings extends ChangeNotifier {
     // Stored under its old name so an update keeps the dash you had.
     final page = _prefs.getInt('dashPage') ?? 0;
     theme = DashTheme.values[page.clamp(0, DashTheme.values.length - 1)];
+    streetPage = (_prefs.getInt('streetPage') ?? 0).clamp(0, 2);
     try {
       final raw = jsonDecode(_prefs.getString('gauges') ?? '{}') as Map<String, dynamic>;
       for (final e in raw.entries) {
@@ -64,6 +65,9 @@ class Settings extends ChangeNotifier {
   static const gt3Street = ['range', 'trip', 'clock', 'inst', 'avg', 'ambient'];
 
   late DashTheme theme;
+
+  /// Street spec theme: which of its three displays is showing.
+  late int streetPage;
 
   /// What each changeable gauge shows, keyed "theme.slot" (see the dashes).
   /// A slot that is not here shows its theme's default.
@@ -95,6 +99,8 @@ class Settings extends ChangeNotifier {
         gauges.removeWhere((k, _) => k.startsWith('premium.'));
       case DashTheme.pods:
         gauges.removeWhere((k, _) => k.startsWith('pods.'));
+      case DashTheme.street:
+        gauges.removeWhere((k, _) => k.startsWith('street.'));
     }
     _prefs.setString('gauges', jsonEncode(gauges));
     _prefs.setStringList('headUnitTiles', headUnitTiles);
@@ -117,6 +123,12 @@ class Settings extends ChangeNotifier {
   void setGt3Slots(List<String> slots) {
     gt3Slots = slots;
     _prefs.setStringList('gt3Slots', slots);
+    notifyListeners();
+  }
+
+  void setStreetPage(int page) {
+    streetPage = page;
+    _prefs.setInt('streetPage', page);
     notifyListeners();
   }
 

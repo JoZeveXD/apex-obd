@@ -7,6 +7,7 @@ import 'package:apex_obd/app/settings.dart';
 import 'package:apex_obd/main.dart';
 import 'package:apex_obd/obd/transport/transport.dart';
 import 'package:apex_obd/ui/headunit/classic_dash.dart';
+import 'package:apex_obd/ui/headunit/street_dash.dart';
 import 'package:apex_obd/ui/kit.dart';
 import 'package:apex_obd/ui/pages/logs_page.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -120,15 +121,31 @@ void main() {
     expect(settings.imperial, isTrue);
     await _back(tester);
 
-    // Themes: four live previews fit on a phone.
+    // Themes: five live previews fit on a phone.
     await _open(tester, 'THEMES');
     await _wait(tester, 1000);
     expect(find.text('ANALOG PODS'), findsOneWidget);
+    expect(find.text('STREET SPEC'), findsOneWidget);
     await _shot(tester, 'phone_7_themes');
     await _back(tester);
 
     await _open(tester, 'BACK TO DASH');
     expect(find.text('SPEED · mph'), findsOneWidget);
+
+    // THEMES straight from the dash: switch to Street spec, which polls its
+    // own readouts, and swipe to its second display.
+    await _open(tester, 'THEMES');
+    await _open(tester, 'STREET SPEC');
+    expect(settings.theme, DashTheme.street);
+    expect(find.byType(StreetDash), findsOneWidget);
+    expect(app.screenKeys, containsAll(streetKeys(settings)));
+    await _wait(tester, 1500);
+    await _shot(tester, 'phone_8_street');
+    await tester.fling(find.byType(PageView), const Offset(-600, 0), 1500);
+    await tester.pumpAndSettle();
+    expect(settings.streetPage, 1);
+    await _wait(tester, 300);
+    expect(app.screenKeys, containsAll(streetKeys(settings)));
 
     await tester.runAsync(app.disconnect);
     await tester.pump();

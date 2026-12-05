@@ -23,6 +23,7 @@ style of the original head-unit mockup.
 | GT3 race | Shift lights, gear (learned from RPM/speed and remembered per car), lap time / last / best, live delta to best, and fuel laps. Its SET panel has TRACK/STREET presets, shift point, tank size and start/finish line controls. |
 | Premium MFD | ENGINE: dials with peak (MAX) values and RESET, plus three readouts. DRIVING: G-force plot (worked out from speed changes and GPS heading, so no sensor or calibration is needed), gear, speed and input bars. HISTORY: 30-second traces. |
 | Analog pods | Six half-circle gauges (boost, battery, oil temp, RPM ×1000 with TPS, AFR, water temp) with colour zones, a filled value sweep and segmented digits. Long-press a pod to change it, or its bottom edge for the small readout. |
+| Street spec | Three race displays tuned for the road, in one theme: **swipe** between a rising bar-graph tach with four vertical bars, a segmented ring tach, and a round arc tach. Each has a big gear (N when stopped), speed, and side readouts; BAR and ARC add fuel, throttle and battery along the bottom. The tach scale, amber and red zones and shift flash follow the shift point in Settings. Long-press any readout or the speed to change it (each display keeps its own choices); the tach and gear stay fixed. Tap for MENU. |
 
 | Menu page | What it does |
 | --- | --- |
@@ -45,6 +46,10 @@ All from the built-in demo car.
 | GT3 race | Premium MFD | Analog pods | Fault codes (phone) |
 | --- | --- | --- | --- |
 | ![GT3 race dash](test/goldens/gt3_1_track.png) | ![Premium MFD](test/goldens/pm_1_engine.png) | ![Analog pods](test/goldens/pods_1_live.png) | ![Fault codes](test/goldens/phone_4_codes.png) |
+
+| Street spec: BAR | Street spec: RING | Street spec: ARC | Street spec (phone) |
+| --- | --- | --- | --- |
+| ![Street spec bar-graph tach](test/goldens/street_1_bar.png) | ![Street spec ring tach](test/goldens/street_2_ring.png) | ![Street spec arc tach](test/goldens/street_3_arc.png) | ![Street spec on a phone](test/goldens/phone_8_street.png) |
 
 Regenerate them with `SCREENSHOTS=1 flutter test --update-goldens`.
 
