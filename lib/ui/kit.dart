@@ -10,6 +10,18 @@ import 'package:material_ui/material_ui.dart';
 import '../app/app_controller.dart';
 import '../obd/limits.dart';
 
+/// Marks a dash drawn on the Android Auto screen, where nothing on it can be
+/// tapped (the car's own buttons change theme and display), so dashes leave
+/// out their on-screen buttons.
+class CarScreen extends InheritedWidget {
+  const CarScreen({super.key, required super.child});
+
+  static bool of(BuildContext context) => context.getInheritedWidgetOfExactType<CarScreen>() != null;
+
+  @override
+  bool updateShouldNotify(CarScreen old) => false;
+}
+
 abstract final class Hu {
   static const bg = Color(0xFF0B0E12);
   static const card = Color(0xFF141A21);

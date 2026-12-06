@@ -13,6 +13,7 @@ import '../app/app_controller.dart';
 import '../app/settings.dart';
 import '../obd/transport/transport.dart';
 import 'app_scope.dart';
+import 'dash_frames.dart';
 import 'headunit/classic_dash.dart';
 import 'headunit/gt3_dash.dart';
 import 'headunit/pods_dash.dart';
@@ -81,10 +82,11 @@ Widget buildDash(
       DashTheme.street => StreetDash(app: app, s: s, onMenu: onMenu),
     };
 
-/// Locks the app to landscape and hides the system bars.
+/// Locks the app to landscape and hides the system bars. Does nothing when
+/// only the Android Auto screen is open (there is no phone window).
 void enterDashMode() {
-  SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-  SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]).ignore();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky).ignore();
 }
 
 class DashShell extends StatefulWidget {
@@ -93,9 +95,10 @@ class DashShell extends StatefulWidget {
   State<DashShell> createState() => _DashShellState();
 }
 
-class _DashShellState extends State<DashShell> {
+class _DashShellState extends State<DashShell> with SingleTickerProviderStateMixin {
   AppController? _app;
   Timer? _tick;
+  DashFrames? _frames;
   int _ticks = 0;
   bool _current = true;
   DashTheme? _gpsCheckedFor;
@@ -111,9 +114,21 @@ class _DashShellState extends State<DashShell> {
     // GT3 dash also runs a lap clock and flashing shift lights.
     _tick = Timer.periodic(const Duration(milliseconds: 100), (_) {
       _ticks++;
-      if (!mounted || !_current) return;
+      // The car screen draws its own dash (see CarDashView).
+      if (!mounted || !_current || app.carMode.value) return;
       if (app.settings.theme != DashTheme.classic || _ticks % 5 == 0) setState(() {});
     });
+    // Gauges glide between readings at up to 60 fps.
+    _frames = DashFrames(
+      vsync: this,
+      readings: app.live,
+      moving: app.gaugesMoving,
+      redraw: () {
+        if (!mounted || !_current || app.carMode.value) return false;
+        setState(() {});
+        return true;
+      },
+    );
     // A head unit boots with the ignition: reconnect to the last adapter.
     final last = app.settings.lastAdapter;
     if (app.state == LinkState.idle && last != null && last.kind != TransportKind.demo) {
@@ -124,6 +139,7 @@ class _DashShellState extends State<DashShell> {
   @override
   void dispose() {
     _tick?.cancel();
+    _frames?.dispose();
     _app?.screenKeys = null;
     super.dispose();
   }
@@ -155,7 +171,7 @@ class _DashShellState extends State<DashShell> {
         listenable: Listenable.merge([app, app.live, app.settings, app.recorder]),
         builder: (context, _) => LayoutBuilder(builder: (context, box) {
           final s = math.min(box.maxWidth / 1280, box.maxHeight / 720);
-          if (_current) _syncKeys(app);
+          if (_current && !app.carMode.value) _syncKeys(app);
           return buildDash(
             app,
             app.settings.theme,

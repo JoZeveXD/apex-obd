@@ -33,8 +33,14 @@ List<Metric> gaugeCatalog(AppController app) {
   ];
 }
 
+/// The gear as a choice for a dash's middle readouts: the car's own reading
+/// where it reports one, otherwise learned from RPM and speed.
+const gearChoice = {'gear': 'Gear'};
+const gearNote = 'reported by the car, or learned from RPM and speed';
+
 /// Opens the chooser for one gauge. [extras] are choices that only this
-/// dash offers (lap times on the GT3 dash), as key → name.
+/// dash offers (lap times on the GT3 dash), as key → name, described by
+/// [extrasNote].
 Future<void> pickGauge(
   BuildContext context,
   AppController app, {
@@ -45,6 +51,7 @@ Future<void> pickGauge(
   VoidCallback? onRemove,
   String removeLabel = 'REMOVE TILE',
   Map<String, String> extras = const {},
+  String extrasNote = 'from laps, trip and clock',
 }) {
   HapticFeedback.mediumImpact();
   return showHuDialog<void>(
@@ -60,6 +67,7 @@ Future<void> pickGauge(
       onRemove: onRemove,
       removeLabel: removeLabel,
       extras: extras,
+      extrasNote: extrasNote,
     ),
   );
 }
@@ -74,6 +82,7 @@ class _Picker extends StatelessWidget {
     required this.onRemove,
     required this.removeLabel,
     required this.extras,
+    required this.extrasNote,
   });
 
   final AppController app;
@@ -84,6 +93,7 @@ class _Picker extends StatelessWidget {
   final VoidCallback? onRemove;
   final String removeLabel;
   final Map<String, String> extras;
+  final String extrasNote;
 
   @override
   Widget build(BuildContext context) {
@@ -171,7 +181,7 @@ class _Picker extends StatelessWidget {
                   HuLabel('Dash data', s: s),
                   SizedBox(height: 8 * s),
                   grid([
-                    for (final e in extras.entries) item(e.key, e.value, 'from laps, trip and clock'),
+                    for (final e in extras.entries) item(e.key, e.value, extrasNote),
                   ]),
                   SizedBox(height: 18 * s),
                   HuLabel('Engine data', s: s),

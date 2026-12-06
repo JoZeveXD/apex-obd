@@ -176,6 +176,13 @@ class _AdapterPageState extends State<AdapterPage> {
               kv('VIN', session.vin ?? 'not reported'),
               kv('Modules', session.ecus.join(', ')),
               kv('Supported PIDs', '${session.supported.length}'),
+              // Whether the dash's gear comes from the car or is learned.
+              kv(
+                  'Gear',
+                  session.gearEcu == null
+                      ? 'learned from RPM and speed'
+                      : 'reported by the ${session.gearEcu == session.engineEcu ? 'engine' : 'transmission'} '
+                          '(${session.gearEcu}, PID A4)'),
               if (session.adapterVoltage != null) kv('Battery', session.adapterVoltage!),
             ] else
               for (var i = 0; i < steps.length; i++)

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:apex_obd/app/app_controller.dart';
 import 'package:apex_obd/app/settings.dart';
+import 'package:apex_obd/obd/glide.dart';
 import 'package:apex_obd/obd/limits.dart';
 import 'package:apex_obd/obd/transport/transport.dart';
 import 'package:apex_obd/ui/app_scope.dart';
@@ -115,8 +116,9 @@ void main() {
     await _shot(tester, 'pods_2_imperial');
     settings.setImperial(false);
 
-    // A hot engine: the water temp pod is in its amber zone.
-    app.live.update({0x05: 108}, DateTime.now());
+    // A hot engine: the water temp pod is in its amber zone. Dated a moment
+    // ago so the needle has already glided there (see lib/obd/glide.dart).
+    app.live.update({0x05: 108}, DateTime.now().subtract(Glide.maxSpan));
     await tester.pump();
     final hot = buildPod(app, 'coolant', DateTime.now());
     expect(hot.health, Health.warn);

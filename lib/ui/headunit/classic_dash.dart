@@ -13,7 +13,7 @@ import '../../app/settings.dart';
 import '../../obd/limits.dart';
 import '../../obd/metrics.dart';
 import '../gauge_picker.dart';
-import '../kit.dart' show LinkStatus;
+import '../kit.dart' show CarScreen, LinkStatus;
 import 'hu_model.dart';
 
 /// Changeable gauges above the bottom row, with what they show by default.
@@ -97,10 +97,12 @@ class ClassicDash extends StatelessWidget {
                 height: 44 * s,
                 child: Row(children: [
                   Expanded(child: LinkStatus(app: app, s: s)),
-                  SizedBox(width: 16 * s),
-                  _TopButton(label: 'THEMES', s: s, onTap: onThemes),
-                  SizedBox(width: 12 * s),
-                  _TopButton(label: 'MENU', s: s, onTap: onMenu),
+                  if (!CarScreen.of(context)) ...[
+                    SizedBox(width: 16 * s),
+                    _TopButton(label: 'THEMES', s: s, onTap: onThemes),
+                    SizedBox(width: 12 * s),
+                    _TopButton(label: 'MENU', s: s, onTap: onMenu),
+                  ],
                 ]),
               ),
               if (banner != null) ...[
@@ -249,12 +251,13 @@ class _ArcCard extends StatelessWidget {
             SizedBox(
               width: d,
               height: d,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: vm.state == TileState.value ? vm.fraction : 0),
-                duration: const Duration(milliseconds: 140),
-                builder: (context, f, _) => CustomPaint(
-                  painter: _ArcPainter(fraction: f, redFrom: redFrom, color: arcColor, dim: vm.dim),
-                ),
+              // The arc glides between readings (see buildTile).
+              child: CustomPaint(
+                painter: _ArcPainter(
+                    fraction: vm.state == TileState.value ? vm.fraction : 0,
+                    redFrom: redFrom,
+                    color: arcColor,
+                    dim: vm.dim),
               ),
             ),
             SizedBox(

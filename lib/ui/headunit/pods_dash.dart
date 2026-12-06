@@ -331,17 +331,19 @@ PodVm buildPod(AppController app, String key, DateTime now) {
   }
   final stale = !app.connected || now.difference(r.time) > LiveData.staleAfter;
   final shown = m.convert(r.value, imp) / scale.divisor;
-  final zone = scale.zoneAt(shown);
+  // The needle and its colour glide between readings; the number is the reading.
+  final drawn = m.convert(app.live.shownReading(key, now)!.value, imp) / scale.divisor;
+  final zone = scale.zoneAt(drawn);
   return PodVm(
     metric: m,
     scale: scale,
     label: podLabel(m),
     state: PodState.value,
     text: shown.toStringAsFixed(scale.decimals),
-    fraction: scale.fraction(shown),
+    fraction: scale.fraction(drawn),
     dim: stale,
     health: stale ? Health.ok : (podLimits(key)?.of(r.value) ?? Health.ok),
-    fill: zone?.colorAt(shown),
+    fill: zone?.colorAt(drawn),
   );
 }
 

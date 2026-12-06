@@ -101,6 +101,10 @@ class ObdSession {
   /// Mode 01 PIDs the engine ECU says it supports.
   final Set<int> supported = {};
 
+  /// The module that reports the car's own gear (PID A4): [engineEcu], another
+  /// module (usually the transmission, `7E9`), or null when none does.
+  String? gearEcu;
+
   bool batching = true;
   int maxBatch = 4;
 
@@ -216,11 +220,80 @@ class ObdSession {
         }
         supported.removeAll(Pids.supportBlocks);
 
+        progress('Checking for a gear reading');
+        await _findGear();
+
         progress('Reading VIN');
         try {
           vin = await _readVin();
         } on ElmTimeout {
           vin = null;
+        }
+      });
+
+  /// Finds the module that reports the gear (PID A4), if any. Other modules
+  /// are asked all at once with one `01A0`, which only modules that support
+  /// PIDs A1–C0 answer.
+  Future<void> _findGear() async {
+    if (supported.contains(Pids.gear.pid)) {
+      gearEcu = engineEcu;
+      return;
+    }
+    if (ecus.length < 2) return;
+    try {
+      await _functional();
+      final (_, msgs) = await _request('01A0', timeout: const Duration(seconds: 2));
+      for (final m in msgs) {
+        if (_fromEngine(m) || m.data.length < 6 || m.data[0] != 0x41 || m.data[1] != 0xA0) continue;
+        if (Pids.decodeMask(0xA0, m.data.sublist(2, 6)).contains(Pids.gear.pid)) {
+          gearEcu = m.source;
+          break;
+        }
+      }
+    } on ElmTimeout {
+      // No other module answered: no gear reading.
+    } finally {
+      await _restorePolling();
+    }
+  }
+
+  /// The 11-bit CAN request id for a module's reply id: `7E9` → `7E1`.
+  static String? _requestId(String ecu) {
+    final v = int.tryParse(ecu, radix: 16);
+    if (ecu.length != 3 || v == null || v < 0x7E8 || v > 0x7EF) return null;
+    return (v - 8).toRadixString(16).toUpperCase();
+  }
+
+  /// The gear [gearEcu] reports when that isn't the engine (the engine's
+  /// comes with [poll]): PID A4's value (-1: not reported), or null when the
+  /// module didn't answer.
+  Future<double?> readGear() => _mutex.run(() async {
+        final ecu = gearEcu;
+        if (ecu == null || ecu == engineEcu || isResting(Pids.gear.pid)) return null;
+        // With the engine addressed directly, address this module directly
+        // too; otherwise ask everyone and take its reply.
+        final direct = _physical ? _requestId(ecu) : null;
+        try {
+          direct != null ? await _setHeader(direct) : await _functional();
+          final suffixed = direct != null && _header == direct && _countSuffix;
+          var (reply, msgs) = await _request(suffixed ? '01A41' : '01A4', timeout: const Duration(seconds: 2));
+          if (suffixed && reply.error == '?') {
+            _countSuffix = false;
+            (reply, msgs) = await _request('01A4', timeout: const Duration(seconds: 2));
+          }
+          for (final m in msgs) {
+            if (m.source == ecu && m.data.length >= 6 && m.data[0] == 0x41 && m.data[1] == Pids.gear.pid) {
+              _misses.remove(Pids.gear.pid);
+              return Pids.gear.decode(m.data.sublist(2, 6));
+            }
+          }
+          _miss(Pids.gear.pid);
+          return null;
+        } on ElmTimeout {
+          _miss(Pids.gear.pid);
+          return null;
+        } finally {
+          await _restorePolling();
         }
       });
 
