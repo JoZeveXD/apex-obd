@@ -13,6 +13,7 @@ import '../../obd/limits.dart';
 import '../../obd/live_data.dart';
 import '../../obd/metrics.dart';
 import '../gauge_picker.dart';
+import '../kit.dart' show CarScreen;
 import 'hu_model.dart' show DotLabel, buildTile, huLabel, metricAvailable;
 
 abstract final class Gt3 {
@@ -68,17 +69,26 @@ const _panels = <(String, String, Limits)>[
   return (key, huLabel(Metrics.byKey[key]!), defaultLimits[key] ?? const Limits());
 }
 
+/// What the centre shows: a metric key or `gear`. [which] is `rpm` (the top
+/// number), `middle` (the big box, the gear by default) or `speed` (the
+/// bottom number). Once the speed moves into the box, the bottom number
+/// shows the gear unless something else was picked for it.
 String _centre(Settings st, String which) {
-  final k = st.gauge('gt3.$which', which);
-  return Metrics.byKey.containsKey(k) ? k : which;
+  final def = switch (which) {
+    'middle' => 'gear',
+    'speed' => _centre(st, 'middle') == 'speed' ? 'gear' : 'speed',
+    _ => which,
+  };
+  final k = st.gauge('gt3.$which', def);
+  return k == 'gear' || Metrics.byKey.containsKey(k) ? k : def;
 }
 
 /// Metrics the GT3 page polls, given its slots.
 List<String> gt3Keys(Settings st) {
   final slots = st.gt3Slots;
   return [
-    'rpm', 'speed', 'fuel_level', 'fuel_flow',
-    _centre(st, 'rpm'), _centre(st, 'speed'),
+    'rpm', 'speed', 'fuel_level', 'fuel_flow', 'gear',
+    _centre(st, 'rpm'), _centre(st, 'middle'), _centre(st, 'speed'),
     for (var i = 0; i < _panels.length; i++) _panelSpec(st, i).$1,
     for (final k in slots)
       if (!gt3Options.containsKey(k) && Metrics.byKey.containsKey(k)) k,
@@ -217,14 +227,68 @@ class Gt3Dash extends StatelessWidget {
     );
   }
 
-  void _pickGauge(BuildContext context, String slot, String title, String current) => pickGauge(
+  void _pickGauge(BuildContext context, String slot, String title, String current, {bool gear = false}) => pickGauge(
         context,
         app,
         title: title,
         current: current,
         onPick: (k) => app.settings.setGauge(slot, k),
         onReset: () => app.settings.setGauge(slot, null),
+        extras: gear ? gearChoice : const {},
+        extrasNote: gearNote,
       );
+
+  /// What the big box shows instead of the gear (such as the speed): the
+  /// number with its unit centred underneath.
+  Widget _middleValue(String key, DateTime now) {
+    final vm = buildTile(app, key, now);
+    final color = vm.dim ? Gt3.dim : Colors.white;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(vm.text,
+              style: TextStyle(fontFamily: Gt3.num, fontWeight: FontWeight.w700, fontSize: 190 * s, height: 1, color: color)),
+          if (vm.showValue && vm.unit.isNotEmpty) ...[
+            SizedBox(height: 6 * s),
+            Text(vm.unit.toUpperCase(),
+                style: TextStyle(
+                    fontFamily: Gt3.label,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 30 * s,
+                    letterSpacing: 0.12 * 30 * s,
+                    color: Gt3.dim)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// The gear as the centre's top or bottom number.
+  Widget _gearValue(double size) {
+    final g = app.gearText;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text('GEAR',
+              style: TextStyle(fontFamily: Gt3.label, fontSize: 22 * s, fontWeight: FontWeight.w700, color: Gt3.dim)),
+          SizedBox(width: 10 * s),
+          Text(g ?? '–',
+              style: TextStyle(
+                  fontFamily: Gt3.num,
+                  fontWeight: FontWeight.w700,
+                  fontSize: size * s,
+                  height: 1.05,
+                  color: g == null ? Gt3.dim : Colors.white)),
+        ],
+      ),
+    );
+  }
 
   /// The centre RPM or speed number when it shows some other metric.
   Widget _centreValue(String key, DateTime now, double size) {
@@ -242,7 +306,7 @@ class Gt3Dash extends StatelessWidget {
     final st = app.settings;
     final slots = st.gt3Slots;
     final imp = st.imperial;
-    final rpmKey = _centre(st, 'rpm'), speedKey = _centre(st, 'speed');
+    final rpmKey = _centre(st, 'rpm'), middleKey = _centre(st, 'middle'), speedKey = _centre(st, 'speed');
     final live = onMenu != null; // previews are not interactive
     Widget press(Widget child, VoidCallback onLongPress) =>
         live ? GestureDetector(onLongPress: onLongPress, child: child) : child;
@@ -251,8 +315,10 @@ class Gt3Dash extends StatelessWidget {
     final shiftAt = app.settings.shiftRpm.toDouble();
     final shift = rpm != null && rpm >= shiftAt;
     final blinkOn = now.millisecondsSinceEpoch ~/ 100 % 2 == 0;
-    final lit = rpm == null ? 0 : (((rpm - (shiftAt - 2400)) / 2400).clamp(0.0, 1.0) * 15).round();
-    final gear = app.currentGear;
+    // The lights fill smoothly between readings; the flash uses the reading.
+    final needle = app.live.shown('rpm', now);
+    final lit = needle == null ? 0 : (((needle - (shiftAt - 2400)) / 2400).clamp(0.0, 1.0) * 15).round();
+    final gear = app.gearText;
     final gap = 14 * s;
 
     final modeText = switch (app.state) {
@@ -304,8 +370,10 @@ class Gt3Dash extends StatelessWidget {
                   SizedBox(width: 8 * s),
                 ],
                 _TopChip(text: modeText, color: modeColor, s: s, onTap: onSet),
-                SizedBox(width: 8 * s),
-                _TopChip(text: 'MENU', color: Gt3.dim, s: s, onTap: onMenu),
+                if (!CarScreen.of(context)) ...[
+                  SizedBox(width: 8 * s),
+                  _TopChip(text: 'MENU', color: Gt3.dim, s: s, onTap: onMenu),
+                ],
               ],
             ),
           ),
@@ -337,7 +405,9 @@ class Gt3Dash extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       press(
-                        rpmKey != 'rpm'
+                        rpmKey == 'gear'
+                            ? _gearValue(52)
+                            : rpmKey != 'rpm'
                             ? _centreValue(rpmKey, now, 52)
                             : Text(
                                 rpm == null ? '----' : '${(rpm / 10).round() * 10}',
@@ -350,35 +420,47 @@ class Gt3Dash extends StatelessWidget {
                                   color: shift ? Gt3.blue : rpm != null && rpm > shiftAt - 600 ? Gt3.red : Colors.white,
                                 ),
                               ),
-                        () => _pickGauge(context, 'gt3.rpm', 'CENTRE · TOP NUMBER', rpmKey),
+                        () => _pickGauge(context, 'gt3.rpm', 'CENTRE · TOP NUMBER', rpmKey, gear: true),
                       ),
                       SizedBox(height: gap),
                       Expanded(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: shift ? Gt3.blue : Colors.black,
-                            borderRadius: BorderRadius.circular(10 * s),
-                            border: Border.all(color: shift ? Gt3.blue : Gt3.line, width: 3 * s),
-                          ),
-                          alignment: Alignment.center,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              gear == null ? '–' : '$gear',
-                              style: TextStyle(
-                                fontFamily: Gt3.num,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 300 * s,
-                                height: 1,
-                                color: gear == null ? Gt3.dim : Colors.white,
-                              ),
+                        child: press(
+                          Container(
+                            decoration: BoxDecoration(
+                              color: shift ? Gt3.blue : Colors.black,
+                              borderRadius: BorderRadius.circular(10 * s),
+                              border: Border.all(color: shift ? Gt3.blue : Gt3.line, width: 3 * s),
                             ),
+                            alignment: Alignment.center,
+                            // The gear by default; long-press for the speed (for
+                            // cars with no usable gear reading) or anything else.
+                            child: middleKey == 'gear'
+                                ? FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      gear ?? '–',
+                                      style: TextStyle(
+                                        fontFamily: Gt3.num,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 300 * s,
+                                        height: 1,
+                                        color: gear == null ? Gt3.dim : Colors.white,
+                                      ),
+                                    ),
+                                  )
+                                : Padding(
+                                    padding: EdgeInsets.all(14 * s),
+                                    child: _middleValue(middleKey, now),
+                                  ),
                           ),
+                          () => _pickGauge(context, 'gt3.middle', 'CENTRE · BIG NUMBER', middleKey, gear: true),
                         ),
                       ),
                       SizedBox(height: gap),
                       press(
-                        speedKey != 'speed'
+                        speedKey == 'gear'
+                            ? _gearValue(56)
+                            : speedKey != 'speed'
                             ? _centreValue(speedKey, now, 56)
                             : Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -403,7 +485,7 @@ class Gt3Dash extends StatelessWidget {
                                           color: Gt3.dim)),
                                 ],
                               ),
-                        () => _pickGauge(context, 'gt3.speed', 'CENTRE · BOTTOM NUMBER', speedKey),
+                        () => _pickGauge(context, 'gt3.speed', 'CENTRE · BOTTOM NUMBER', speedKey, gear: true),
                       ),
                     ],
                   ),

@@ -62,7 +62,7 @@ class _ThemesPageState extends State<ThemesPage> {
     final app = AppScope.of(context);
     final s = pageScale(context);
     // Poll what every preview shows while this page is in front.
-    if (ModalRoute.of(context)?.isCurrent ?? true) {
+    if ((ModalRoute.of(context)?.isCurrent ?? true) && !app.carMode.value) {
       app.screenKeys = {for (final t in DashTheme.values) ...dashKeys(app.settings, t)}.toList();
       app.historyKeys = premiumTraceKeys(app.settings);
     }

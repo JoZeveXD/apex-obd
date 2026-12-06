@@ -102,6 +102,8 @@ TileVm buildTile(AppController app, String key, DateTime now) {
   final (lo, hi) = m.displayRange(imperial);
   final shown = value == null ? null : m.convert(value, imperial);
   final decimals = key == 'rpm' || key == 'speed' ? 0 : m.displayDecimals(imperial);
+  // Bars and arcs glide between readings; the number is the reading itself.
+  final drawn = value == null ? null : m.convert(app.live.shownReading(key, now)!.value, imperial);
   return TileVm(
     metric: m,
     label: huLabel(m),
@@ -113,7 +115,7 @@ TileVm buildTile(AppController app, String key, DateTime now) {
       TileState.waiting => '--',
     },
     unit: m.displayUnit(imperial),
-    fraction: shown == null ? 0 : ((shown - lo) / (hi - lo)).clamp(0.0, 1.0),
+    fraction: drawn == null ? 0 : ((drawn - lo) / (hi - lo)).clamp(0.0, 1.0),
     health: health,
     dim: dim || state == TileState.waiting,
     raw: value,

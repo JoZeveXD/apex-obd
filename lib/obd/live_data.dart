@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'glide.dart';
 import 'metrics.dart';
 import 'pids.dart';
 
@@ -12,6 +13,10 @@ class Reading {
 /// Latest value of every metric, plus how fast the poll loop is running.
 class LiveData extends ChangeNotifier {
   final Map<String, Reading> _values = {};
+
+  /// Where each gauge is drawn on its way to the newest reading (see [shownReading]).
+  final Map<String, Glide> _glides = {};
+
   double pollHz = 0;
 
   /// Values received per second, smoothed.
@@ -34,8 +39,42 @@ class LiveData extends ChangeNotifier {
     return r.value;
   }
 
+  /// The reading for drawing a needle, bar, arc or shift light: on its way
+  /// from the previous reading to this one, so gauges move smoothly between
+  /// readings instead of jumping ten times a second. Numbers and warnings
+  /// use the readings themselves ([operator []], [fresh]).
+  Reading? shownReading(String key, [DateTime? now]) {
+    final r = _values[key];
+    final g = _glides[key];
+    if (r == null || g == null) return r;
+    return Reading(g.at(now ?? DateTime.now()), r.time);
+  }
+
+  /// Like [fresh], for drawing (see [shownReading]).
+  double? shown(String key, [DateTime? now]) {
+    now ??= DateTime.now();
+    final r = shownReading(key, now);
+    if (r == null || now.difference(r.time) > staleAfter) return null;
+    return r.value;
+  }
+
+  /// Whether any gauge is still on its way to its newest reading.
+  bool gliding([DateTime? now]) {
+    now ??= DateTime.now();
+    for (final g in _glides.values) {
+      if (g.moving(now)) return true;
+    }
+    return false;
+  }
+
+  void _set(String key, double value, DateTime now) {
+    _values[key] = Reading(value, now);
+    (_glides[key] ??= Glide(value)).set(value, now);
+  }
+
   void clear() {
     _values.clear();
+    _glides.clear();
     pollHz = 0;
     pidsPerSecond = 0;
     _lastCycle = null;
@@ -54,7 +93,7 @@ class LiveData extends ChangeNotifier {
   void update(Map<int, double> byPid, DateTime now) {
     for (final e in byPid.entries) {
       final def = Pids.byPid[e.key];
-      if (def != null) _values[def.key] = Reading(e.value, now);
+      if (def != null) _set(def.key, e.value, now);
     }
     _derive(now);
     final last = _lastCycle;
@@ -74,17 +113,17 @@ class LiveData extends ChangeNotifier {
   void _derive(DateTime now) {
     final flow = fuelFlowLph(now);
     if (flow != null) {
-      _values[Metrics.fuelFlow.key] = Reading(flow, now);
+      _set(Metrics.fuelFlow.key, flow, now);
       final speed = fresh('speed', now);
       if (speed != null && speed > 3) {
-        _values[Metrics.economy.key] = Reading(flow / speed * 100, now);
+        _set(Metrics.economy.key, flow / speed * 100, now);
       }
     }
     final map = fresh('map', now), baro = fresh('baro', now) ?? 101.3;
-    if (map != null) _values[Metrics.boost.key] = Reading(map - baro, now);
+    if (map != null) _set(Metrics.boost.key, map - baro, now);
     // Measured (wideband) lambda when the car has one, else what the ECU asks for.
     final lambda = fresh('lambda_b1s1_i', now) ?? fresh('lambda_b1s1', now) ?? fresh('cmd_lambda', now);
-    if (lambda != null) _values[Metrics.afr.key] = Reading(lambda * 14.7, now);
+    if (lambda != null) _set(Metrics.afr.key, lambda * 14.7, now);
   }
 
   /// Fuel flow in L/h, best source first:

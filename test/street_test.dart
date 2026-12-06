@@ -116,7 +116,9 @@ void main() {
     }
     final now = DateTime.now();
     for (final slot in streetDefaults[StreetLayout.bar]!.keys) {
-      expect(streetRead(app, streetSlot(settings, StreetLayout.bar, slot), now).live, isTrue, reason: slot);
+      final key = streetSlot(settings, StreetLayout.bar, slot);
+      if (key == 'gear') continue; // the middle: not an engine metric
+      expect(streetRead(app, key, now).live, isTrue, reason: slot);
     }
     expect(find.text('N/A'), findsNothing);
     await _shot(tester, 'street_1_bar');
@@ -151,7 +153,7 @@ void main() {
     // The speed on RING can be changed too; DEFAULT keeps it as speed.
     await tester.longPress(find.text('KM/H'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Ring · speed readout'), findsOneWidget);
+    expect(find.textContaining('Ring · under the middle'), findsOneWidget);
     await tester.tap(find.text('DEFAULT'));
     await tester.pumpAndSettle();
     expect(settings.gauges.containsKey('street.ring.speed'), isFalse);
@@ -202,5 +204,22 @@ void main() {
     expect(find.text('NO LINK'), findsOneWidget);
     expect(find.text('THROTTLE'), findsNothing, reason: 'shows RING, the saved display');
     expect(find.text('FUEL'), findsOneWidget);
+  });
+
+  testWidgets('follows a display change made elsewhere (the car\'s Display button)', (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final settings = (await tester.runAsync(Settings.load))!;
+    final app = AppController(settings);
+    await tester.pumpWidget(_Harness(app: app, onMenu: () {}));
+    double page() => tester.widget<PageView>(find.byType(PageView)).controller!.page!;
+    expect(page(), 0);
+    settings.setStreetPage(2);
+    await tester.pump();
+    await tester.pump();
+    expect(page(), 2);
+    expect(settings.streetPage, 2);
   });
 }

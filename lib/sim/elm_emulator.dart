@@ -36,8 +36,8 @@ class ElmEmulator {
   };
 
   late final List<_Ecu> _ecus = [
-    _Ecu('7E0', '7E8', engineSupported, true),
-    _Ecu('7E1', '7E9', {0x01}, false),
+    _Ecu('7E0', '7E8', {...engineSupported, if (car.gearReport == GearReport.engine) 0xA4}, true),
+    _Ecu('7E1', '7E9', {0x01, if (car.gearReport == GearReport.transmission) 0xA4}, false),
   ];
 
   bool echo = true, linefeeds = false, spaces = true, headers = false;
@@ -250,6 +250,11 @@ class ElmEmulator {
       return _mask(s, pid);
     }
     if (!ecu.supported.contains(pid)) return null;
+    if (pid == 0xA4) {
+      // Gear and ratio reported; neutral (0) while stopped.
+      final g = car.speedKmh < 2 ? 0 : car.gear;
+      return [0x03, g << 4, ..._w(g == 0 ? 0 : car.gearRatio * 1000)];
+    }
     if (!ecu.engine) {
       return pid == 0x01 ? [0x00, 0x00, 0x00, 0x00] : null;
     }

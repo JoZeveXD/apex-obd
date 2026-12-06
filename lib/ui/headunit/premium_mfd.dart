@@ -14,6 +14,7 @@ import '../../obd/limits.dart';
 import '../../obd/live_data.dart';
 import '../../obd/metrics.dart';
 import '../gauge_picker.dart';
+import '../kit.dart' show CarScreen;
 import 'hu_model.dart' show DotLabel, buildTile, huLabel, metricAvailable;
 
 abstract final class Pm {
@@ -92,7 +93,7 @@ List<String> premiumTraceKeys(Settings st) =>
 
 /// Metrics the Premium MFD polls.
 List<String> premiumKeys(Settings st) => [
-      'rpm', 'speed',
+      'rpm', 'speed', 'gear',
       for (var i = 0; i < 3; i++) _dialIn(st, i).key,
       for (var i = 0; i < 3; i++) _readoutIn(st, i).key,
       _metricIn(st, 'premium.speed', 'speed'),
@@ -136,7 +137,8 @@ _Value _value(AppController app, _Gauge g, DateTime now) {
   final peak = app.peaks[g.key];
   if (r == null) return _Value('--', unit, 0, Health.ok, true, peak == null ? null : fmt(peak));
   final stale = !app.connected || now.difference(r.time) > LiveData.staleAfter;
-  final f = ((r.value - g.min) / (g.max - g.min)).clamp(0.0, 1.0);
+  // The dial glides between readings; the number is the reading.
+  final f = ((app.live.shownReading(g.key, now)!.value - g.min) / (g.max - g.min)).clamp(0.0, 1.0);
   return _Value(fmt(r.value), unit, f, stale ? Health.ok : g.limits.of(r.value), stale,
       peak == null ? null : fmt(peak));
 }
@@ -229,22 +231,24 @@ class PremiumMfd extends StatelessWidget {
                   SizedBox(width: 36 * s),
                   Text('${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
                       style: _t(22, w: FontWeight.w300, spacing: 0.04, family: Pm.thin)),
-                  SizedBox(width: 36 * s),
-                  GestureDetector(
-                    onTap: _live ? app.resetPeaks : null,
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8 * s),
-                      child: Text('RESET', style: _t(16, color: Pm.dim, w: FontWeight.w500, spacing: 0.18)),
+                  if (!CarScreen.of(context)) ...[
+                    SizedBox(width: 36 * s),
+                    GestureDetector(
+                      onTap: _live ? app.resetPeaks : null,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8 * s),
+                        child: Text('RESET', style: _t(16, color: Pm.dim, w: FontWeight.w500, spacing: 0.18)),
+                      ),
                     ),
-                  ),
-                  SizedBox(width: 28 * s),
-                  GestureDetector(
-                    onTap: onMenu,
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8 * s),
-                      child: Text('MENU', style: _t(16, color: Pm.dim, w: FontWeight.w500, spacing: 0.18)),
+                    SizedBox(width: 28 * s),
+                    GestureDetector(
+                      onTap: onMenu,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8 * s),
+                        child: Text('MENU', style: _t(16, color: Pm.dim, w: FontWeight.w500, spacing: 0.18)),
+                      ),
                     ),
-                  ),
+                  ],
                 ]),
               ),
               SizedBox(height: 18 * s),
@@ -316,12 +320,12 @@ class PremiumMfd extends StatelessWidget {
           SizedBox(
             width: d,
             height: d,
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(end: v.text == '--' || v.text == 'N/A' ? 0 : v.fraction),
-              duration: const Duration(milliseconds: 160),
-              builder: (context, f, _) => CustomPaint(
-                painter: _DialPainter(fraction: f, warnFrom: warnF, arc: color ?? Pm.accent, dim: v.dim),
-              ),
+            child: CustomPaint(
+              painter: _DialPainter(
+                  fraction: v.text == '--' || v.text == 'N/A' ? 0 : v.fraction,
+                  warnFrom: warnF,
+                  arc: color ?? Pm.accent,
+                  dim: v.dim),
             ),
           ),
           // Text follows the screen scale, as in the design; only the ring
@@ -393,11 +397,12 @@ class PremiumMfd extends StatelessWidget {
 
   Widget _driving(BuildContext context, DateTime now) {
     final g = app.gforce;
+    final dot = g.dot(now);
     final st = app.settings;
     final imp = st.imperial;
     final speedKey = _metricIn(st, 'premium.speed', 'speed');
     final speedVm = buildTile(app, speedKey, now);
-    final gear = app.currentGear;
+    final gear = app.gearText;
     String sign(double v) => '${v >= 0 ? '+' : '−'}${v.abs().toStringAsFixed(2)}';
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -417,7 +422,7 @@ class PremiumMfd extends StatelessWidget {
                 child: Center(
                   child: AspectRatio(
                     aspectRatio: 1,
-                    child: CustomPaint(painter: _GPainter(lat: g.lat, lon: g.lon, trail: List.of(g.trail))),
+                    child: CustomPaint(painter: _GPainter(lat: dot.$1, lon: dot.$2, trail: List.of(g.trail))),
                   ),
                 ),
               ),
@@ -443,7 +448,7 @@ class PremiumMfd extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text('GEAR', style: _t(16, color: Pm.dim, spacing: 0.24)),
-                      Text(gear == null ? '–' : '$gear',
+                      Text(gear ?? '–',
                           style: _t(170, color: gear == null ? Pm.dim : Pm.accent, w: FontWeight.w200, family: Pm.thin)
                               .copyWith(height: 1)),
                     ],

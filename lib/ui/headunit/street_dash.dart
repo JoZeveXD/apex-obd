@@ -64,13 +64,21 @@ const _sideAndBottom = {
   'b0': 'fuel_level',
   'b1': 'throttle',
   'b2': 'voltage',
+  'middle': 'gear',
   'speed': 'speed',
 };
 
 /// What each changeable readout shows by default, per display.
 const streetDefaults = <StreetLayout, Map<String, String>>{
   StreetLayout.bar: _sideAndBottom,
-  StreetLayout.ring: {'l0': 'oil_temp', 'l1': 'coolant', 'r0': 'boost', 'r1': 'fuel_level', 'speed': 'speed'},
+  StreetLayout.ring: {
+    'l0': 'oil_temp',
+    'l1': 'coolant',
+    'r0': 'boost',
+    'r1': 'fuel_level',
+    'middle': 'gear',
+    'speed': 'speed',
+  },
   StreetLayout.arc: _sideAndBottom,
 };
 
@@ -82,7 +90,8 @@ const _slotNames = {
   'b0': 'bottom left',
   'b1': 'bottom middle',
   'b2': 'bottom right',
-  'speed': 'speed readout',
+  'middle': 'middle',
+  'speed': 'under the middle',
 };
 
 /// The display showing now.
@@ -90,18 +99,21 @@ StreetLayout streetLayout(Settings st) => StreetLayout.values[st.streetPage.clam
 
 String _slotSetting(StreetLayout l, String slot) => 'street.${l.name}.$slot';
 
-/// The metric in [slot] of display [l].
+/// The metric in [slot] of display [l], or `gear` for the big middle readout
+/// and the one under it. Once the speed moves into the middle, the readout
+/// under it shows the gear unless something else was picked for it.
 String streetSlot(Settings st, StreetLayout l, String slot) {
-  final d = streetDefaults[l]![slot]!;
+  final d = slot == 'speed' && streetSlot(st, l, 'middle') == 'speed' ? 'gear' : streetDefaults[l]![slot]!;
   final k = st.gauge(_slotSetting(l, slot), d);
-  return Metrics.byKey.containsKey(k) ? k : d;
+  final gearOk = slot == 'middle' || slot == 'speed';
+  return Metrics.byKey.containsKey(k) || (gearOk && k == 'gear') ? k : d;
 }
 
 /// Metrics to poll: the display showing now, plus RPM and speed for the
 /// tach and the gear.
 List<String> streetKeys(Settings st) {
   final l = streetLayout(st);
-  return {'rpm', 'speed', for (final slot in streetDefaults[l]!.keys) streetSlot(st, l, slot)}.toList();
+  return {'rpm', 'speed', 'gear', for (final slot in streetDefaults[l]!.keys) streetSlot(st, l, slot)}.toList();
 }
 
 // ---------------------------------------------------------------- tach --
@@ -239,15 +251,18 @@ StreetRead streetRead(AppController app, String key, DateTime now) {
     label: streetLabel(m),
     text: bar ? (r.value / 100).toStringAsFixed(2) : m.format(r.value, imp),
     unit: unit,
-    fraction: frac(r.value),
+    fraction: frac(app.live.shownReading(key, now)!.value), // glides between readings
     warnFraction: warnAt == null ? null : frac(warnAt),
     health: stale ? Health.ok : (lim?.of(r.value) ?? Health.ok),
     live: !stale,
   );
 }
 
-/// N when stopped, the learned gear when moving, a dash until it is known.
+/// The car's own gear when it reports one; otherwise N when stopped, the
+/// learned gear when moving, and a dash until it is known.
 String streetGear(AppController app, DateTime now) {
+  final reported = app.reportedGear;
+  if (reported != null) return reported == 0 ? 'N' : '$reported';
   final speed = app.live.fresh('speed', now);
   if (speed != null && speed < 3) return 'N';
   final g = app.currentGear;
@@ -283,10 +298,12 @@ class _StreetDashState extends State<StreetDash> {
     pickGauge(
       context,
       widget.app,
-      title: '${l.title} · ${_slotNames[slot]} · ${streetLabel(Metrics.byKey[key]!)}',
+      title: '${l.title} · ${_slotNames[slot]} · ${key == 'gear' ? 'GEAR' : streetLabel(Metrics.byKey[key]!)}',
       current: key,
       onPick: (k) => st.setGauge(_slotSetting(l, slot), k),
       onReset: () => st.setGauge(_slotSetting(l, slot), null),
+      extras: slot == 'middle' || slot == 'speed' ? gearChoice : const {},
+      extrasNote: gearNote,
     );
   }
 
@@ -310,6 +327,16 @@ class _StreetDashState extends State<StreetDash> {
     final Widget body;
     if (interactive) {
       final pages = _pages ??= PageController(initialPage: current.index);
+      // Follow a display change made elsewhere (the car's Display button),
+      // but never fight a swipe in progress.
+      if (pages.hasClients && !pages.position.isScrollingNotifier.value && pages.page?.round() != current.index) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final want = streetLayout(st).index;
+          if (mounted && pages.hasClients && !pages.position.isScrollingNotifier.value && pages.page?.round() != want) {
+            pages.jumpToPage(want);
+          }
+        });
+      }
       body = PageView(
         controller: pages,
         onPageChanged: st.setStreetPage,
@@ -411,6 +438,8 @@ class _StreetPage extends StatelessWidget {
     final tach = StreetTach(st.shiftRpm);
     final rpm = app.live.fresh('rpm', now);
     final shift = rpm != null && rpm >= tach.shift;
+    // The tach glides between readings; the number and shift flash use the reading.
+    final needle = app.live.shown('rpm', now);
     // Flashes about four times a second past the shift point.
     final blink = shift && (now.millisecondsSinceEpoch ~/ 120).isEven;
     StreetRead read(String slot) => streetRead(app, streetSlot(st, layout, slot), now);
@@ -428,9 +457,11 @@ class _StreetPage extends StatelessWidget {
     final v = _Vals(
       tach: tach,
       rpm: rpm,
+      needle: needle,
       shift: shift,
       blink: blink,
       gear: streetGear(app, now),
+      key: (name) => streetSlot(st, layout, name),
       read: read,
       slot: slot,
     );
@@ -462,17 +493,27 @@ class _Vals {
   const _Vals({
     required this.tach,
     required this.rpm,
+    required this.needle,
     required this.shift,
     required this.blink,
     required this.gear,
+    required this.key,
     required this.read,
     required this.slot,
   });
   final StreetTach tach;
   final double? rpm;
+
+  /// The RPM the tach draws, gliding between readings.
+  final double? needle;
   final bool shift;
   final bool blink;
   final String gear;
+
+  /// What [slot] shows: a metric key, or `gear`.
+  final String Function(String slot) key;
+
+  /// [slot]'s metric reading (not for a slot showing the gear).
   final StreetRead Function(String slot) read;
   final Widget Function(String slot, Widget child) slot;
 
@@ -518,11 +559,60 @@ Widget _rpmLine(_Vals v, double size, Color color) =>
     _valueUnit(v.rpmText, size, color, 'RPM', 17, gap: 8, unitSpacing: 0.14, w: FontWeight.w600, unitW: FontWeight.w600);
 
 Widget _speedLine(_Vals v, double size, double unitSize, {double gap = 8, Color unitColor = St.unit}) {
+  if (v.key('speed') == 'gear') {
+    // The speed moved into the middle: the gear sits here instead.
+    return v.slot(
+      'speed',
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text('GEAR', style: _lab(unitSize, color: unitColor, spacing: 0.14, w: FontWeight.w600)),
+          SizedBox(width: gap + 4),
+          Text(v.gear, style: _num(size, Colors.white)),
+        ],
+      ),
+    );
+  }
   final r = v.read('speed');
   return v.slot(
     'speed',
     _valueUnit(r.text, size, r.colour(Colors.white), r.unit.toUpperCase(), unitSize,
         gap: gap, unitColor: unitColor, unitSpacing: 0.14, unitW: FontWeight.w600),
+  );
+}
+
+/// The big middle readout: the gear by default, or what was picked instead
+/// (such as the speed, for cars with no usable gear reading), fitted into
+/// [width] × [height]. [color] is the gear's colour, flash included.
+Widget _middle(_Vals v, {required double size, required Color color, required double width, required double height, double lineHeight = 0.85}) {
+  final key = v.key('middle');
+  if (key == 'gear') {
+    return v.slot('middle', Text(v.gear, textAlign: TextAlign.center, style: _num(size, color, w: FontWeight.w800, height: lineHeight)));
+  }
+  final r = v.read('middle');
+  return v.slot(
+    'middle',
+    SizedBox(
+      width: width,
+      height: height,
+      // The number with its unit centred underneath.
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(r.text, style: _num(size * 0.8, v.blink ? color : r.colour(color), w: FontWeight.w800, height: 0.85)),
+            if (r.unit.isNotEmpty) ...[
+              SizedBox(height: size * 0.05),
+              Text(r.unit.toUpperCase(),
+                  style: _lab(size * 0.12, color: v.blink ? color : St.unit, spacing: 0.2, w: FontWeight.w600)),
+            ],
+          ],
+        ),
+      ),
+    ),
   );
 }
 
@@ -685,7 +775,7 @@ class _BarLayout extends StatelessWidget {
               children: [
                 SizedBox(
                   height: 84,
-                  child: CustomPaint(painter: _BarTachPainter(t, v.rpm ?? 0, v.shift, v.blink)),
+                  child: CustomPaint(painter: _BarTachPainter(t, v.needle ?? 0, v.shift, v.blink)),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
@@ -727,8 +817,8 @@ class _BarLayout extends StatelessWidget {
                           border: Border.all(color: v.shift ? St.cyan : const Color(0xFF1E1E1E), width: 3),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Text(v.gear,
-                            style: _num(250, v.blink ? Colors.black : Colors.white, w: FontWeight.w800, height: 0.8)),
+                        child: _middle(v,
+                            size: 250, color: v.blink ? Colors.black : Colors.white, width: 270, height: 250, lineHeight: 0.8),
                       ),
                       const SizedBox(height: 8),
                       _speedLine(v, 58, 18),
@@ -851,7 +941,7 @@ class _RingLayout extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          Positioned.fill(child: CustomPaint(painter: _RingTachPainter(t, v.rpm ?? 0, v.shift, v.blink))),
+          Positioned.fill(child: CustomPaint(painter: _RingTachPainter(t, v.needle ?? 0, v.shift, v.blink))),
           for (var k = 0; k <= t.thousands; k++)
             () {
               final p = _polar(640, 360, 222, 135 + k / t.thousands * 270);
@@ -870,9 +960,7 @@ class _RingLayout extends StatelessWidget {
             left: 0,
             right: 0,
             top: 267,
-            child: Text(v.gear,
-                textAlign: TextAlign.center,
-                style: _num(220, v.blink ? St.red : Colors.white, w: FontWeight.w800, height: 0.85)),
+            child: Center(child: _middle(v, size: 220, color: v.blink ? St.red : Colors.white, width: 380, height: 196)),
           ),
           Positioned(
             left: 0,
@@ -959,7 +1047,7 @@ class _ArcLayout extends StatelessWidget {
                       height: 560,
                       child: Stack(
                         children: [
-                          Positioned.fill(child: CustomPaint(painter: _ArcTachPainter(t, v.rpm ?? 0, v.shift, v.blink))),
+                          Positioned.fill(child: CustomPaint(painter: _ArcTachPainter(t, v.needle ?? 0, v.shift, v.blink))),
                           for (var k = 0; k <= t.thousands; k++)
                             () {
                               final p = _polar(280, 280, 196, 135 + k / t.thousands * 270);
@@ -977,9 +1065,8 @@ class _ArcLayout extends StatelessWidget {
                             left: 0,
                             right: 0,
                             top: 188,
-                            child: Text(v.gear,
-                                textAlign: TextAlign.center,
-                                style: _num(220, v.blink ? St.cyan : Colors.white, w: FontWeight.w800, height: 0.85)),
+                            child: Center(
+                                child: _middle(v, size: 220, color: v.blink ? St.cyan : Colors.white, width: 380, height: 220)),
                           ),
                           Positioned(left: 0, right: 0, top: 432, child: Center(child: _speedLine(v, 56, 18))),
                         ],

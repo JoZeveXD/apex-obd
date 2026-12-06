@@ -8,6 +8,7 @@ library;
 import 'dart:math' as math;
 
 import '../gps/geo.dart';
+import 'glide.dart';
 
 class GForce {
   static const _g = 9.80665;
@@ -25,7 +26,25 @@ class GForce {
   DateTime? _lastTrail;
   DateTime? _latAt;
 
+  // The dot as drawn, gliding between samples (see [dot]).
+  Glide _dotLat = Glide(0), _dotLon = Glide(0);
+
+  /// Where to draw the dot at [now] as (lat, lon): on its way to the newest
+  /// sample, so it moves on every frame.
+  (double, double) dot([DateTime? now]) {
+    now ??= DateTime.now();
+    return (_dotLat.at(now), _dotLon.at(now));
+  }
+
+  /// Whether the dot is still on its way to the newest sample.
+  bool moving([DateTime? now]) {
+    now ??= DateTime.now();
+    return _dotLat.moving(now) || _dotLon.moving(now);
+  }
+
   void reset() {
+    _dotLat = Glide(0);
+    _dotLon = Glide(0);
     lon = 0;
     lat = 0;
     max = 0;
@@ -86,6 +105,10 @@ class GForce {
     final latAt = _latAt;
     if (latAt != null && t.difference(latAt) > const Duration(seconds: 3)) lat = 0;
     max = math.max(max, math.sqrt(lat * lat + lon * lon));
+    // The screen's clock, not the GPS fix's: the dot is drawn against it.
+    final wall = DateTime.now();
+    _dotLat.set(lat, wall);
+    _dotLon.set(lon, wall);
     final last = _lastTrail;
     if (last == null || t.difference(last) >= const Duration(milliseconds: 200)) {
       trail.add((lat, lon));

@@ -147,6 +147,10 @@ class _Circuit {
   }
 }
 
+/// Which module of the demo car reports its gear (PID A4); real cars rarely
+/// do, so by default none does and the app learns the gear instead.
+enum GearReport { none, engine, transmission }
+
 class DemoCar {
   DemoCar({Duration Function()? elapsed, int seed = 7})
       : _elapsed = elapsed ?? (Stopwatch()..start()).elapsedFn,
@@ -191,6 +195,11 @@ class DemoCar {
   double runTime = 0, odometer = 48231.4, distSinceClear = 812;
   double distWithMil = 37, torquePct = 8;
   int gear = 1;
+
+  /// Which module reports [gear] over OBD. Tests set [defaultGearReport]
+  /// to try the other cases through the app's own demo connection.
+  GearReport gearReport = defaultGearReport;
+  static GearReport defaultGearReport = GearReport.none;
   double lat = 0, lon = 0, heading = 0;
 
   // Fault memory.
@@ -207,6 +216,9 @@ class DemoCar {
   static const _finalDrive = 4.1;
   static const _wheelRadius = 0.315;
   static const _displacementL = 2.0;
+
+  /// The gearbox ratio of [gear].
+  double get gearRatio => _ratios[gear - 1];
 
   double _rpmInGear(double v, int g) =>
       v * 60 * _finalDrive * _ratios[g - 1] / (2 * math.pi * _wheelRadius);

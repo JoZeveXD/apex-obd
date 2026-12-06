@@ -64,6 +64,11 @@ class _MenuPageState extends State<MenuPage> {
                     height: 48 * s,
                     child: Row(children: [
                       Text('MENU', style: huText(s, 26, weight: FontWeight.w700, spacing: 0.04)),
+                      // Which build is installed, to tell updates apart.
+                      if (app.version != null) ...[
+                        SizedBox(width: 12 * s),
+                        Text('v${app.version}', style: huText(s, 16, color: Hu.dim, spacing: 0.04)),
+                      ],
                       SizedBox(width: 24 * s),
                       Expanded(child: LinkStatus(app: app, s: s)),
                       SizedBox(width: 16 * s),

@@ -66,6 +66,13 @@ class AppController extends ChangeNotifier {
   /// gauges means a faster refresh. Null: the default dashboard set.
   List<String>? screenKeys;
 
+  /// Whether the dash is being drawn on the Android Auto screen (and the
+  /// phone screen is closed); set by [CarBridge].
+  final carMode = ValueNotifier<bool>(false);
+
+  /// The installed version ("0.4.0"), shown on the menu; null if unknown.
+  String? version;
+
   /// Gear learned from the RPM/speed ratio (see [GearEstimator]).
   final gears = GearEstimator();
 
@@ -91,11 +98,38 @@ class AppController extends ChangeNotifier {
     return level == null || tank == null ? null : level / 100 * tank;
   }
 
+  /// The gear the car reports itself (PID A4), 0 being neutral. Null when it
+  /// doesn't, or sends a value this app can't read (reverse isn't defined).
+  int? get reportedGear {
+    final g = live.fresh('gear');
+    return g == null || g < 0 || g > 10 ? null : g.round();
+  }
+
+  /// The gear: the car's own reading when it gives one, otherwise the one
+  /// learned from RPM and speed. Null when unknown.
   int? get currentGear {
+    final reported = reportedGear;
+    if (reported != null) return reported;
     final rpm = live.fresh('rpm'), speed = live.fresh('speed');
     if (rpm == null || speed == null) return null;
     return gears.gearFor(rpm: rpm, speedKmh: speed);
   }
+
+  /// [currentGear] as the dashes show it: "N" for neutral. Null when unknown.
+  String? get gearText {
+    final g = currentGear;
+    return g == null ? null : (g == 0 ? 'N' : '$g');
+  }
+
+  /// Whether the dash on screen shows the gear (its keys include `gear`).
+  /// Whether any gauge is still gliding to its newest reading, so the dash
+  /// should keep drawing frames (see lib/obd/glide.dart).
+  bool gaugesMoving([DateTime? now]) {
+    now ??= DateTime.now();
+    return live.gliding(now) || gforce.moving(now);
+  }
+
+  bool get _gearOnScreen => screenKeys?.contains('gear') ?? false;
 
   /// G-force from speed changes and GPS heading rate.
   final gforce = GForce();
@@ -335,6 +369,9 @@ class AppController extends ChangeNotifier {
         out.addAll(m.requires);
       }
     }
+    // The car's own gear, when the engine reports it (another module's is
+    // read separately in the poll loop).
+    if (_gearOnScreen && s.gearEcu != null && s.gearEcu == s.engineEcu) out.add(Pids.gear);
     return out
         .where((p) => s.supported.contains(p.pid) && !s.isResting(p.pid))
         .toList();
@@ -358,6 +395,12 @@ class AppController extends ChangeNotifier {
       }
       try {
         final values = await s.poll(batch);
+        // The transmission's gear reading costs a request of its own (and a
+        // header change each way), so every other cycle.
+        if (_gearOnScreen && s.gearEcu != null && s.gearEcu != s.engineEcu && cycle.isEven) {
+          final g = await s.readGear();
+          if (g != null) values[Pids.gear.pid] = g;
+        }
         if (gen != _generation) break;
         final now = DateTime.now();
         live.update(values, now);
@@ -581,6 +624,7 @@ class AppController extends ChangeNotifier {
     _recordTimer?.cancel();
     _teardown(keepRecording: false);
     gps.dispose();
+    carMode.dispose();
     super.dispose();
   }
 }

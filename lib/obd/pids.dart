@@ -210,7 +210,17 @@ abstract final class Pids {
     referenceTorque, runTime, distanceMil, distanceSinceClear, odometer,
   ];
 
-  static final Map<int, PidDef> byPid = {for (final p in all) p.pid: p};
+  /// Transmission actual gear (J1979 PID A4). Bit 0 of byte A says the gear
+  /// is reported; the top half of byte B is the gear, 0 meaning neutral.
+  /// Bytes C-D carry the gear ratio, which the dashes don't need. Decodes to
+  /// -1 when the gear isn't reported. Few cars support it, usually from the
+  /// transmission module rather than the engine. Not in [all]: it is shown as
+  /// the dash's gear, not as a gauge of its own.
+  static const gear = PidDef(
+      pid: 0xA4, key: 'gear', name: 'Transmission gear', short: 'Gear',
+      unit: '', bytes: 4, decode: _gear, min: 0, max: 15, fast: true);
+
+  static final Map<int, PidDef> byPid = {for (final p in [...all, gear]) p.pid: p};
   static final Map<String, PidDef> byKey = {for (final p in all) p.key: p};
 
   /// Support-mask requests: each reply is a 32-bit mask for the next 32 PIDs,
@@ -243,5 +253,6 @@ double _absLoad(List<int> b) => _w(b) * 100 / 255;
 double _lambdaShort(List<int> b) => _w(b) * 2 / 65536;
 double _fuelRate(List<int> b) => _w(b) / 20;
 double _torquePct(List<int> b) => b[0] - 125.0;
+double _gear(List<int> b) => b[0] & 0x01 == 0 ? -1 : (b[1] >> 4).toDouble();
 double _odometer(List<int> b) =>
     ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) / 10;
